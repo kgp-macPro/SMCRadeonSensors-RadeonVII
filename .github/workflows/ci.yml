@@ -1,0 +1,56 @@
+name: SMCRadeonSensors-RadeonVII CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validation:
+    name: Blocking Publication Validation
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - name: Check out source and pinned submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Validate source, project, documentation, and publication hygiene
+        run: ./Scripts/validate-publication.sh
+
+      - name: Confirm validation did not modify the checkout
+        run: test -z "$(git status --porcelain)"
+
+  build-probe:
+    name: Blocking Unsigned x86_64 Release Build Probe
+    needs: validation
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - name: Check out source and pinned submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build and verify SMCRadeonSensors.kext
+        run: ./Scripts/build-release.sh "$RUNNER_TEMP/SMCRadeonSensors-RadeonVII-Release"
+
+      - name: Record scope of CI result
+        run: |
+          echo "The unsigned x86_64 buildability probe succeeded."
+          echo "Green CI does not constitute Radeon VII hardware validation and does not publish a release."
+
+      - name: Confirm build probe did not modify the checkout
+        run: test -z "$(git status --porcelain)"
