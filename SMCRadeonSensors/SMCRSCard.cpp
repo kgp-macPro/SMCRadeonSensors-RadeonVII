@@ -4,8 +4,27 @@
 #include "SMCRSCard.hpp"
 #include "AMDCommon.hpp"
 #include <Headers/kern_iokit.hpp>
+#include <Headers/kern_time.hpp>
 
 OSDefineMetaClassAndStructors(SMCRSCard, OSObject);
+
+static const char* stringifyVega20MailboxStatus(Vega20MailboxStatus status)
+{
+    switch (status) {
+        case Vega20MailboxStatus::Success             : return "success";
+        case Vega20MailboxStatus::Disabled            : return "disabled";
+        case Vega20MailboxStatus::NotVega20           : return "not-vega20";
+        case Vega20MailboxStatus::PreflightTimeout    : return "preflight-timeout";
+        case Vega20MailboxStatus::CompletionTimeout   : return "completion-timeout";
+        case Vega20MailboxStatus::Failed              : return "failed";
+        case Vega20MailboxStatus::UnknownCommand      : return "unknown-command";
+        case Vega20MailboxStatus::RejectedPrerequisite: return "rejected-prerequisite";
+        case Vega20MailboxStatus::RejectedBusy        : return "rejected-busy";
+        case Vega20MailboxStatus::UnexpectedResponse  : return "unexpected-response";
+    }
+
+    return "invalid-status";
+}
 
 IOReturn SMCRSCard::ensureRMMIOMapped()
 {
@@ -180,6 +199,396 @@ UInt32 SMCRSCard::smu9SendMessageToSMC(UInt32 message, UInt32 param, UInt32* out
     return resp;
 }
 
+bool SMCRSCard::vega20WaitForSMCResp(UInt32* response)
+{
+    *response = 0;
+    for (UInt32 i = 0; i < VEGA20_CLOCK_TIMEOUT_ITERATIONS; i++) {
+        const auto value = this->soc15ReadReg32(mmVEGA20_MP1_SMN_C2PMSG_90);
+        if (value != 0) {
+            *response = value;
+            return true;
+        }
+
+        IODelay(VEGA20_CLOCK_POLL_DELAY_US);
+    }
+
+    return false;
+}
+
+Vega20MailboxStatus
+SMCRSCard::vega20SendReadOnlyMessage(UInt32 message, UInt32 argument, UInt32* outData, UInt32* outResponse)
+{
+    *outData     = 0;
+    *outResponse = 0;
+
+    if (!this->vega20ClockTelemetryEnabled) { return Vega20MailboxStatus::Disabled; }
+
+    if (!this->vega20IsExactDevice()) {
+        SYSLOG("RSCard", "[Vega20Frequency] device ID=0x%04X explicit Vega20 match=no; command rejected",
+               this->deviceID);
+        return Vega20MailboxStatus::NotVega20;
+    }
+
+    IOLockLock(this->smcLock);
+
+    UInt32 response = 0;
+    if (!this->vega20WaitForSMCResp(&response)) {
+        IOLockUnlock(this->smcLock);
+        SYSLOG("RSCard",
+               "[Vega20Frequency] message=0x%02X argument=0x%08X preflight timeout response=0x00; no mailbox writes issued",
+               message, argument);
+        return Vega20MailboxStatus::PreflightTimeout;
+    }
+
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_90, 0);
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_82, argument);
+    OSSynchronizeIO();
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_66, message);
+    OSSynchronizeIO();
+
+    if (!this->vega20WaitForSMCResp(&response)) {
+        IOLockUnlock(this->smcLock);
+        SYSLOG("RSCard", "[Vega20Frequency] message=0x%02X argument=0x%08X completion timeout response=0x00",
+               message, argument);
+        return Vega20MailboxStatus::CompletionTimeout;
+    }
+
+    *outResponse = response;
+
+    Vega20MailboxStatus status;
+    switch (response) {
+        case PPSMC_RESULT_OK_VEGA20:
+            *outData = this->soc15ReadReg32(mmVEGA20_MP1_SMN_C2PMSG_82);
+            status   = Vega20MailboxStatus::Success;
+            break;
+        case PPSMC_RESULT_FAILED_VEGA20: status = Vega20MailboxStatus::Failed; break;
+        case PPSMC_RESULT_UNKNOWN_COMMAND_VEGA20: status = Vega20MailboxStatus::UnknownCommand; break;
+        case PPSMC_RESULT_REJECTED_PREREQUISITE_VEGA20:
+            status = Vega20MailboxStatus::RejectedPrerequisite;
+            break;
+        case PPSMC_RESULT_REJECTED_BUSY_VEGA20: status = Vega20MailboxStatus::RejectedBusy; break;
+        default                             : status = Vega20MailboxStatus::UnexpectedResponse; break;
+    }
+
+    IOLockUnlock(this->smcLock);
+
+    if (status != Vega20MailboxStatus::Success) {
+        SYSLOG("RSCard", "[Vega20Frequency] message=0x%02X argument=0x%08X firmware response=0x%02X status=%s",
+               message, argument, response, stringifyVega20MailboxStatus(status));
+    }
+
+    return status;
+}
+
+Vega20MailboxStatus SMCRSCard::vega20SendFanReadOnlyMessage(UInt32* outData, UInt32* outResponse)
+{
+    *outData     = 0;
+    *outResponse = 0;
+
+    if (!this->vega20FanTelemetryEnabled) { return Vega20MailboxStatus::Disabled; }
+
+    if (!this->vega20IsExactDevice()) {
+        SYSLOG("RSCard", "[Vega20FanRPM] device ID=0x%04X explicit Vega20 match=no; command rejected",
+               this->deviceID);
+        return Vega20MailboxStatus::NotVega20;
+    }
+
+    IOLockLock(this->smcLock);
+
+    UInt32 response = 0;
+    if (!this->vega20WaitForSMCResp(&response)) {
+        IOLockUnlock(this->smcLock);
+        SYSLOG("RSCard", "[Vega20FanRPM] message=0x%02X preflight timeout response=0x00; no mailbox writes issued",
+               PPSMC_MSG_GetCurrentRpm_VEGA20);
+        return Vega20MailboxStatus::PreflightTimeout;
+    }
+
+    // Linux's authoritative Vega20 path sends GetCurrentRpm without an
+    // argument. Do not write C2PMSG_82 before this request.
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_90, 0);
+    OSSynchronizeIO();
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_66, PPSMC_MSG_GetCurrentRpm_VEGA20);
+    OSSynchronizeIO();
+
+    if (!this->vega20WaitForSMCResp(&response)) {
+        IOLockUnlock(this->smcLock);
+        SYSLOG("RSCard", "[Vega20FanRPM] message=0x%02X completion timeout response=0x00",
+               PPSMC_MSG_GetCurrentRpm_VEGA20);
+        return Vega20MailboxStatus::CompletionTimeout;
+    }
+
+    *outResponse = response;
+
+    Vega20MailboxStatus status;
+    switch (response) {
+        case PPSMC_RESULT_OK_VEGA20:
+            *outData = this->soc15ReadReg32(mmVEGA20_MP1_SMN_C2PMSG_82);
+            status   = Vega20MailboxStatus::Success;
+            break;
+        case PPSMC_RESULT_FAILED_VEGA20: status = Vega20MailboxStatus::Failed; break;
+        case PPSMC_RESULT_UNKNOWN_COMMAND_VEGA20: status = Vega20MailboxStatus::UnknownCommand; break;
+        case PPSMC_RESULT_REJECTED_PREREQUISITE_VEGA20:
+            status = Vega20MailboxStatus::RejectedPrerequisite;
+            break;
+        case PPSMC_RESULT_REJECTED_BUSY_VEGA20: status = Vega20MailboxStatus::RejectedBusy; break;
+        default                             : status = Vega20MailboxStatus::UnexpectedResponse; break;
+    }
+
+    IOLockUnlock(this->smcLock);
+
+    if (status != Vega20MailboxStatus::Success) {
+        SYSLOG("RSCard", "[Vega20FanRPM] message=0x%02X firmware response=0x%02X status=%s",
+               PPSMC_MSG_GetCurrentRpm_VEGA20, response, stringifyVega20MailboxStatus(status));
+    }
+
+    return status;
+}
+
+bool SMCRSCard::vega20ActivePowerSendMessageLocked(UInt32 message, UInt32 argument,
+                                                    UInt32* response)
+{
+    if (response == nullptr) { return false; }
+    *response = 0;
+
+    UInt32 preflight = 0;
+    if (!this->vega20WaitForSMCResp(&preflight)) {
+        // Preflight timeout is the only exit here: no mailbox write occurred.
+        return false;
+    }
+
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_90, 0);
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_82, argument);
+    OSSynchronizeIO();
+    this->soc15WriteReg32(mmVEGA20_MP1_SMN_C2PMSG_66, message);
+    OSSynchronizeIO();
+
+    if (!this->vega20WaitForSMCResp(response)) { return false; }
+    return *response == PPSMC_RESULT_OK_VEGA20;
+}
+
+Vega20ActivePowerTransactionStatus SMCRSCard::vega20ActivePowerOneShotTransaction(
+    UInt32 addressHigh, UInt32 addressLow, Vega20ActivePowerTrafficCheck trafficCheck,
+    void* trafficContext, Vega20ActivePowerTransactionResult* result)
+{
+    if (trafficCheck == nullptr || result == nullptr || !this->vega20IsExactDevice())
+    {
+        return Vega20ActivePowerTransactionStatus::Invalid;
+    }
+    *result = {};
+
+    if (this->ensureRMMIOMapped() != kIOReturnSuccess) {
+        return Vega20ActivePowerTransactionStatus::MappingFailed;
+    }
+
+    // Lock order for the isolated active path is:
+    // active module lock -> smcLock -> short-lived regLock inside SOC15 access.
+    // smcLock remains held across the complete 0x10/0x11/0x14 sequence. This
+    // serializes SMCRadeonSensors only; the survey checks observe, but cannot
+    // arbitrate with, Apple's private sender.
+    IOLockLock(this->smcLock);
+    if (!trafficCheck(trafficContext)) {
+        IOLockUnlock(this->smcLock);
+        return Vega20ActivePowerTransactionStatus::AppleTraffic;
+    }
+
+    if (!this->vega20ActivePowerSendMessageLocked(
+            PPSMC_MSG_SetDriverDramAddrHigh_VEGA20, addressHigh, &result->response10))
+    {
+        IOLockUnlock(this->smcLock);
+        return Vega20ActivePowerTransactionStatus::HighFailed;
+    }
+    if (!trafficCheck(trafficContext)) {
+        IOLockUnlock(this->smcLock);
+        return Vega20ActivePowerTransactionStatus::AppleTraffic;
+    }
+
+    if (!this->vega20ActivePowerSendMessageLocked(
+            PPSMC_MSG_SetDriverDramAddrLow_VEGA20, addressLow, &result->response11))
+    {
+        IOLockUnlock(this->smcLock);
+        return Vega20ActivePowerTransactionStatus::LowFailed;
+    }
+    if (!trafficCheck(trafficContext)) {
+        IOLockUnlock(this->smcLock);
+        return Vega20ActivePowerTransactionStatus::AppleTraffic;
+    }
+
+    // This is the only source call site for our one permitted table-6 transfer.
+    if (!this->vega20ActivePowerSendMessageLocked(
+            PPSMC_MSG_TransferTableSmu2Dram_VEGA20, TABLE_SMU_METRICS_VEGA20,
+            &result->response14))
+    {
+        IOLockUnlock(this->smcLock);
+        return Vega20ActivePowerTransactionStatus::TransferFailed;
+    }
+    if (!trafficCheck(trafficContext)) {
+        IOLockUnlock(this->smcLock);
+        return Vega20ActivePowerTransactionStatus::AppleTraffic;
+    }
+
+    IOLockUnlock(this->smcLock);
+    return Vega20ActivePowerTransactionStatus::Success;
+}
+
+bool SMCRSCard::vega20IsExactDevice() const
+{
+    return this->attributes.isVega20() && this->deviceID >= VEGA20_DEVICE_ID_FIRST
+           && this->deviceID <= VEGA20_DEVICE_ID_LAST;
+}
+
+bool SMCRSCard::getPhysicalPCIIdentity(UInt16* vendorID, UInt16* physicalDeviceID,
+                                       UInt64* registryEntryID) const
+{
+    if (vendorID == nullptr || physicalDeviceID == nullptr || registryEntryID == nullptr
+        || this->dev == nullptr)
+    {
+        return false;
+    }
+
+    const UInt32 vendorRaw = WIOKit::readPCIConfigValue(
+        this->dev, WIOKit::kIOPCIConfigVendorID);
+    const UInt32 deviceRaw = WIOKit::readPCIConfigValue(
+        this->dev, WIOKit::kIOPCIConfigDeviceID);
+    const UInt64 entryID = this->dev->getRegistryEntryID();
+    if (vendorRaw == 0xFFFFFFFFU || deviceRaw == 0xFFFFFFFFU || entryID == 0) {
+        return false;
+    }
+
+    *vendorID = static_cast<UInt16>(vendorRaw);
+    *physicalDeviceID = static_cast<UInt16>(deviceRaw);
+    *registryEntryID = entryID;
+    return true;
+}
+
+bool SMCRSCard::vega20IsPermanentMailboxFailure(Vega20MailboxStatus status) const
+{
+    switch (status) {
+        case Vega20MailboxStatus::Disabled:
+        case Vega20MailboxStatus::NotVega20:
+        case Vega20MailboxStatus::UnknownCommand:
+        case Vega20MailboxStatus::UnexpectedResponse: return true;
+        case Vega20MailboxStatus::Success:
+        case Vega20MailboxStatus::PreflightTimeout:
+        case Vega20MailboxStatus::CompletionTimeout:
+        case Vega20MailboxStatus::Failed:
+        case Vega20MailboxStatus::RejectedPrerequisite:
+        case Vega20MailboxStatus::RejectedBusy: return false;
+    }
+
+    return true;
+}
+
+IOReturn SMCRSCard::vega20RecordClockFailureLocked(Vega20MailboxStatus status, const char* operation)
+{
+    this->vega20ClockPairValid = false;
+    if (this->vega20IsPermanentMailboxFailure(status)) {
+        this->vega20ClockTelemetryPermanentlyDisabled = true;
+    }
+
+    SYSLOG("RSCard", "[Vega20Frequency] %s failed status=%s permanent=%s", operation,
+           stringifyVega20MailboxStatus(status),
+           this->vega20ClockTelemetryPermanentlyDisabled ? "yes" : "no");
+    return kIOReturnNotReady;
+}
+
+IOReturn SMCRSCard::vega20RefreshClockPairLocked()
+{
+    this->vega20ClockPairValid     = false;
+    this->vega20ClockLastAttemptNs = getCurrentTimeNs();
+
+    UInt32 response = 0;
+    UInt32 value    = 0;
+
+    if (!this->vega20SmuVersionValid) {
+        const auto status =
+            this->vega20SendReadOnlyMessage(PPSMC_MSG_GetSmuVersion_VEGA20, 0, &value, &response);
+        if (status != Vega20MailboxStatus::Success) {
+            return this->vega20RecordClockFailureLocked(status, "GetSmuVersion");
+        }
+
+        this->vega20SmuVersion      = value;
+        this->vega20SmuVersionValid = true;
+        SYSLOG("RSCard", "[Vega20Frequency] SMU version raw=0x%08X decimal=%u", value, value);
+    }
+
+    UInt32 stagedUCLKMHz   = 0;
+    UInt32 stagedGFXCLKMHz = 0;
+
+    value = response = 0;
+    auto status = this->vega20SendReadOnlyMessage(PPSMC_MSG_GetDpmClockFreq_VEGA20,
+                                                  PPSMC_ARG_UCLK_VEGA20, &value, &response);
+    if (status != Vega20MailboxStatus::Success) {
+        return this->vega20RecordClockFailureLocked(status, "GetDpmClockFreq(UCLK)");
+    }
+    stagedUCLKMHz = value;
+
+    value = response = 0;
+    status = this->vega20SendReadOnlyMessage(PPSMC_MSG_GetDpmClockFreq_VEGA20,
+                                             PPSMC_ARG_GFXCLK_VEGA20, &value, &response);
+    if (status != Vega20MailboxStatus::Success) {
+        return this->vega20RecordClockFailureLocked(status, "GetDpmClockFreq(GFXCLK)");
+    }
+    stagedGFXCLKMHz = value;
+
+    if (stagedUCLKMHz == 0 || stagedGFXCLKMHz == 0
+        || stagedUCLKMHz > VEGA20_CLOCK_MAX_PLAUSIBLE_MHZ
+        || stagedGFXCLKMHz > VEGA20_CLOCK_MAX_PLAUSIBLE_MHZ)
+    {
+        SYSLOG("RSCard",
+               "[Vega20Frequency] successful commands returned unusable pair UCLK=%u MHz GFXCLK=%u MHz",
+               stagedUCLKMHz, stagedGFXCLKMHz);
+        return kIOReturnNotReady;
+    }
+
+    // Commit only after both staged values pass the same validation pass, so
+    // CGxC and CGxM never observe a half-updated pair.
+    this->vega20UCLKMHz            = stagedUCLKMHz;
+    this->vega20GFXCLKMHz          = stagedGFXCLKMHz;
+    this->vega20ClockLastSuccessNs = getCurrentTimeNs();
+    this->vega20ClockPairValid     = true;
+    return kIOReturnSuccess;
+}
+
+IOReturn SMCRSCard::vega20RecordFanFailureLocked(Vega20MailboxStatus status)
+{
+    this->vega20FanRPMValid = false;
+    if (this->vega20IsPermanentMailboxFailure(status)) {
+        this->vega20FanTelemetryPermanentlyDisabled = true;
+    }
+
+    SYSLOG("RSCard", "[Vega20FanRPM] GetCurrentRpm failed status=%s permanent=%s",
+           stringifyVega20MailboxStatus(status),
+           this->vega20FanTelemetryPermanentlyDisabled ? "yes" : "no");
+    return kIOReturnNotReady;
+}
+
+IOReturn SMCRSCard::vega20RefreshFanRPMLocked()
+{
+    this->vega20FanRPMValid       = false;
+    this->vega20FanLastAttemptNs = getCurrentTimeNs();
+
+    UInt32 response = 0;
+    UInt32 value    = 0;
+    const auto status = this->vega20SendFanReadOnlyMessage(&value, &response);
+    if (status != Vega20MailboxStatus::Success) {
+        return this->vega20RecordFanFailureLocked(status);
+    }
+
+    // Zero is a valid tachometer result (including on a stopped fan or the
+    // water-cooled Radeon VII under test). It must not be conflated with a
+    // mailbox failure. Values which cannot be represented safely as fpe2 are
+    // rejected rather than clamped.
+    if (value > VEGA20_FAN_MAX_PLAUSIBLE_RPM) {
+        SYSLOG("RSCard", "[Vega20FanRPM] successful command returned implausible RPM=%u", value);
+        return kIOReturnNotReady;
+    }
+
+    this->vega20FanRPM            = value;
+    this->vega20FanLastSuccessNs  = getCurrentTimeNs();
+    this->vega20FanRPMValid       = true;
+    return kIOReturnSuccess;
+}
+
 IOReturn SMCRSCard::smu7GetTemp(UInt16* data)
 {
     auto ctfTemp = GET_THERMAL_STATUS_CTF_TEMP(this->readIndirectSMC(ixCG_MULT_THERMAL_STATUS));
@@ -253,8 +662,8 @@ bool SMCRSCard::initialise(IOPCIDevice* device)
 
     this->dev = device;
 
-    auto deviceID = WIOKit::readPCIConfigValue(this->dev, WIOKit::kIOPCIConfigDeviceID);
-    switch (deviceID) {
+    this->deviceID = static_cast<UInt16>(WIOKit::readPCIConfigValue(this->dev, WIOKit::kIOPCIConfigDeviceID));
+    switch (this->deviceID) {
         case 0x15D8:    // Picasso
         case 0x15DD:    // Raven
         case 0x15E7:    // Barcelo
@@ -266,6 +675,7 @@ bool SMCRSCard::initialise(IOPCIDevice* device)
         case 0x66A0 ... 0x66AF:    // Vega 20
             this->attributes.setFamily(SMCRSChipFamily::ArcticIslands);
             this->attributes.setIsTHM11();
+            this->attributes.setIsVega20();
             break;
         case 0x6860 ... 0x687F:    // Vega 10
             this->attributes.setSupportsPower();
@@ -291,7 +701,7 @@ bool SMCRSCard::initialise(IOPCIDevice* device)
         case 0x7310 ... 0x73FF:    // Navi 1x, Navi 2x
             this->attributes.setFamily(SMCRSChipFamily::Navi);
             break;
-        default: SYSLOG("RSCard", "Unsupported card 0x%04X", deviceID); return false;
+        default: SYSLOG("RSCard", "Unsupported card 0x%04X", this->deviceID); return false;
     }
 
     DBGLOG("RSCard", "Chip Family: %s", stringifyChipFamily(this->attributes.getFamily()));
@@ -316,6 +726,31 @@ bool SMCRSCard::initialise(IOPCIDevice* device)
         return false;
     }
 
+    if (this->vega20IsExactDevice() && checkKernelArgument("-smcrv20clockpoc")) {
+        this->vega20ClockLock = IOLockAlloc();
+        if (this->vega20ClockLock == nullptr) {
+            SYSLOG("RSCard", "[Vega20Frequency] failed to allocate telemetry lock; frequency keys disabled");
+        }
+        else {
+            this->vega20ClockTelemetryEnabled = true;
+            SYSLOG("RSCard",
+                   "[Vega20Frequency] gate enabled device ID=0x%04X; CGxC/CGxM telemetry available",
+                   this->deviceID);
+        }
+    }
+
+    if (this->vega20IsExactDevice() && checkKernelArgument("-smcrv20fanpoc")) {
+        this->vega20FanLock = IOLockAlloc();
+        if (this->vega20FanLock == nullptr) {
+            SYSLOG("RSCard", "[Vega20FanRPM] failed to allocate telemetry lock; fan key disabled");
+        }
+        else {
+            this->vega20FanTelemetryEnabled = true;
+            SYSLOG("RSCard", "[Vega20FanRPM] gate enabled device ID=0x%04X; read-only RPM telemetry available",
+                   this->deviceID);
+        }
+    }
+
     return true;
 }
 
@@ -330,9 +765,7 @@ IOReturn SMCRSCard::getTemperature(UInt16* data)
         case SMCRSChipFamily::VolcanicIslands: return this->smu7GetTemp(data);
         case SMCRSChipFamily::ArcticIslands:
             if (this->attributes.isTHM11()) { return this->thm11GetTemp(data); }
-            else {
-                return this->thm9GetTemp(data);
-            }
+            return this->thm9GetTemp(data);
         case SMCRSChipFamily::Raven:
         case SMCRSChipFamily::Navi : return this->thm10GetTemp(data);
         default                    : return kIOReturnUnsupported;
@@ -354,4 +787,88 @@ IOReturn SMCRSCard::getPower(float* data)
         case SMCRSChipFamily::ArcticIslands  : return this->smu9GetPower(data);
         default                              : return kIOReturnUnsupported;
     }
+}
+
+bool SMCRSCard::supportsFrequencyTelemetry()
+{
+    return this->vega20ClockTelemetryEnabled && this->vega20ClockLock != nullptr && this->vega20IsExactDevice();
+}
+
+IOReturn SMCRSCard::getFrequency(SMCRSGPUFrequency frequency, UInt32* data)
+{
+    if (data == nullptr) { return kIOReturnBadArgument; }
+    if (!this->supportsFrequencyTelemetry()) { return kIOReturnUnsupported; }
+
+    auto ret = this->ensureRMMIOMapped();
+    if (ret != kIOReturnSuccess) { return ret; }
+
+    IOLockLock(this->vega20ClockLock);
+
+    const auto nowNs = getCurrentTimeNs();
+    if (this->vega20ClockTelemetryPermanentlyDisabled) {
+        ret = kIOReturnUnsupported;
+    }
+    else if (this->vega20ClockPairValid
+             && getTimeSinceNs(this->vega20ClockLastSuccessNs, nowNs) < VEGA20_CLOCK_CACHE_LIFETIME_NS)
+    {
+        ret = kIOReturnSuccess;
+    }
+    else if (!this->vega20ClockPairValid && this->vega20ClockLastAttemptNs != 0
+             && getTimeSinceNs(this->vega20ClockLastAttemptNs, nowNs) < VEGA20_CLOCK_FAILURE_BACKOFF_NS)
+    {
+        ret = kIOReturnNotReady;
+    }
+    else {
+        ret = this->vega20RefreshClockPairLocked();
+    }
+
+    if (ret == kIOReturnSuccess) {
+        switch (frequency) {
+            case SMCRSGPUFrequency::Core  : *data = this->vega20GFXCLKMHz; break;
+            case SMCRSGPUFrequency::Memory: *data = this->vega20UCLKMHz; break;
+            default                       : ret = kIOReturnBadArgument; break;
+        }
+    }
+
+    IOLockUnlock(this->vega20ClockLock);
+    return ret;
+}
+
+bool SMCRSCard::supportsFanRPMTelemetry()
+{
+    return this->vega20FanTelemetryEnabled && this->vega20FanLock != nullptr && this->vega20IsExactDevice();
+}
+
+IOReturn SMCRSCard::getFanRPM(UInt32* data)
+{
+    if (data == nullptr) { return kIOReturnBadArgument; }
+    if (!this->supportsFanRPMTelemetry()) { return kIOReturnUnsupported; }
+
+    auto ret = this->ensureRMMIOMapped();
+    if (ret != kIOReturnSuccess) { return ret; }
+
+    IOLockLock(this->vega20FanLock);
+
+    const auto nowNs = getCurrentTimeNs();
+    if (this->vega20FanTelemetryPermanentlyDisabled) {
+        ret = kIOReturnUnsupported;
+    }
+    else if (this->vega20FanRPMValid
+             && getTimeSinceNs(this->vega20FanLastSuccessNs, nowNs) < VEGA20_FAN_CACHE_LIFETIME_NS)
+    {
+        ret = kIOReturnSuccess;
+    }
+    else if (!this->vega20FanRPMValid && this->vega20FanLastAttemptNs != 0
+             && getTimeSinceNs(this->vega20FanLastAttemptNs, nowNs) < VEGA20_FAN_FAILURE_BACKOFF_NS)
+    {
+        ret = kIOReturnNotReady;
+    }
+    else {
+        ret = this->vega20RefreshFanRPMLocked();
+    }
+
+    if (ret == kIOReturnSuccess) { *data = this->vega20FanRPM; }
+
+    IOLockUnlock(this->vega20FanLock);
+    return ret;
 }

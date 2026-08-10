@@ -11,10 +11,15 @@
 		3299E33B272D2A490067FF1C /* SMCRSCard.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3299E33A272D2A490067FF1C /* SMCRSCard.cpp */; };
 		40167F4C2AAEFD91002ABD92 /* SMCRadeonSensors.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 40167F4B2AAEFD91002ABD92 /* SMCRadeonSensors.hpp */; };
 		402580202A13AE110060EA93 /* libkmod.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 4025801F2A13AE110060EA93 /* libkmod.a */; };
+		403100832A161ADC0068FB05 /* plugin_start.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 403100822A161ADC0068FB05 /* plugin_start.cpp */; };
 		407274392BD3E85E00875303 /* KeyImplementations.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 329CCDA62710C64C00C662EE /* KeyImplementations.cpp */; };
 		4072743A2BD3E87800875303 /* KeyImplementations.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 329CCDA72710C64C00C662EE /* KeyImplementations.hpp */; };
 		40F454822A2E8D08001A42F2 /* AMDCommon.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 32F22C0227305D480017B007 /* AMDCommon.hpp */; };
 		CA1CAE4A26FDE45B004D7E9A /* SMCRadeonSensors.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CA1CAE4826FDE45B004D7E9A /* SMCRadeonSensors.cpp */; };
+		B7A200012F00000100000001 /* Vega20SMUSurvey.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B7A200022F00000100000001 /* Vega20SMUSurvey.cpp */; };
+		B7A200032F00000100000001 /* Vega20SMUSurvey.hpp in Headers */ = {isa = PBXBuildFile; fileRef = B7A200042F00000100000001 /* Vega20SMUSurvey.hpp */; };
+		C8B300012F00000100000001 /* Vega20ActivePowerOneShot.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C8B300022F00000100000001 /* Vega20ActivePowerOneShot.cpp */; };
+		C8B300032F00000100000001 /* Vega20ActivePowerOneShot.hpp in Headers */ = {isa = PBXBuildFile; fileRef = C8B300042F00000100000001 /* Vega20ActivePowerOneShot.hpp */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,6 +32,10 @@
 		4025801F2A13AE110060EA93 /* libkmod.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libkmod.a; path = MacKernelSDK/Library/x86_64/libkmod.a; sourceTree = SOURCE_ROOT; };
 		403100822A161ADC0068FB05 /* plugin_start.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = plugin_start.cpp; path = Lilu/Lilu/Library/plugin_start.cpp; sourceTree = "<group>"; };
 		CA1CAE4826FDE45B004D7E9A /* SMCRadeonSensors.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SMCRadeonSensors.cpp; sourceTree = "<group>"; };
+		B7A200022F00000100000001 /* Vega20SMUSurvey.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Vega20SMUSurvey.cpp; sourceTree = "<group>"; };
+		B7A200042F00000100000001 /* Vega20SMUSurvey.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = Vega20SMUSurvey.hpp; sourceTree = "<group>"; };
+		C8B300022F00000100000001 /* Vega20ActivePowerOneShot.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Vega20ActivePowerOneShot.cpp; sourceTree = "<group>"; };
+		C8B300042F00000100000001 /* Vega20ActivePowerOneShot.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = Vega20ActivePowerOneShot.hpp; sourceTree = "<group>"; };
 		CA1CAE5826FDF2FD004D7E9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		CAED2D6D26FDC46500F319D5 /* SMCRadeonSensors.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SMCRadeonSensors.kext; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -84,6 +93,10 @@
 				329CCDA62710C64C00C662EE /* KeyImplementations.cpp */,
 				40167F4B2AAEFD91002ABD92 /* SMCRadeonSensors.hpp */,
 				CA1CAE4826FDE45B004D7E9A /* SMCRadeonSensors.cpp */,
+				B7A200042F00000100000001 /* Vega20SMUSurvey.hpp */,
+				B7A200022F00000100000001 /* Vega20SMUSurvey.cpp */,
+				C8B300042F00000100000001 /* Vega20ActivePowerOneShot.hpp */,
+				C8B300022F00000100000001 /* Vega20ActivePowerOneShot.cpp */,
 				3299E337272D2A360067FF1C /* SMCRSCard.hpp */,
 				3299E33A272D2A490067FF1C /* SMCRSCard.cpp */,
 			);
@@ -111,6 +124,8 @@
 				40F454822A2E8D08001A42F2 /* AMDCommon.hpp in Headers */,
 				4072743A2BD3E87800875303 /* KeyImplementations.hpp in Headers */,
 				3299E339272D2A360067FF1C /* SMCRSCard.hpp in Headers */,
+				B7A200032F00000100000001 /* Vega20SMUSurvey.hpp in Headers */,
+				C8B300032F00000100000001 /* Vega20ActivePowerOneShot.hpp in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -205,9 +220,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				403100832A161ADC0068FB05 /* plugin_start.cpp in Sources */,
 				CA1CAE4A26FDE45B004D7E9A /* SMCRadeonSensors.cpp in Sources */,
 				3299E33B272D2A490067FF1C /* SMCRSCard.cpp in Sources */,
 				407274392BD3E85E00875303 /* KeyImplementations.cpp in Sources */,
+				B7A200012F00000100000001 /* Vega20SMUSurvey.cpp in Sources */,
+				C8B300012F00000100000001 /* Vega20ActivePowerOneShot.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -291,7 +309,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2.4.0;
+				CURRENT_PROJECT_VERSION = 2.5.0;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
@@ -303,6 +321,7 @@
 					"$(inherited)",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
+					"LILU_CUSTOM_IOKIT_INIT=1",
 					"DEBUG=1",
 				);
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -321,11 +340,11 @@
 				KERNEL_FRAMEWORK_HEADERS = "$(PROJECT_DIR)/MacKernelSDK/Headers";
 				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/MacKernelSDK/Library/x86_64";
 				MACOSX_DEPLOYMENT_TARGET = 10.14;
-				MARKETING_VERSION = 2.4.0;
+				MARKETING_VERSION = 2.5.0;
 				MODULE_NAME = org.ChefKiss.SMCRadeonSensors;
 				MODULE_START = "$(PRODUCT_NAME)_kern_start";
 				MODULE_STOP = "$(PRODUCT_NAME)_kern_stop";
-				MODULE_VERSION = 2.4.0;
+				MODULE_VERSION = 2.5.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = "-static";
@@ -375,7 +394,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2.4.0;
+				CURRENT_PROJECT_VERSION = 2.5.0;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
@@ -388,6 +407,7 @@
 					"$(inherited)",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
+					"LILU_CUSTOM_IOKIT_INIT=1",
 					"DEBUG=1",
 					"APPLE_KEXT_ASSERTIONS=1",
 				);
@@ -407,11 +427,11 @@
 				KERNEL_FRAMEWORK_HEADERS = "$(PROJECT_DIR)/MacKernelSDK/Headers";
 				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/MacKernelSDK/Library/x86_64";
 				MACOSX_DEPLOYMENT_TARGET = 10.14;
-				MARKETING_VERSION = 2.4.0;
+				MARKETING_VERSION = 2.5.0;
 				MODULE_NAME = org.ChefKiss.SMCRadeonSensors;
 				MODULE_START = "$(PRODUCT_NAME)_kern_start";
 				MODULE_STOP = "$(PRODUCT_NAME)_kern_stop";
-				MODULE_VERSION = 2.4.0;
+				MODULE_VERSION = 2.5.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -462,7 +482,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2.4.0;
+				CURRENT_PROJECT_VERSION = 2.5.0;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
@@ -474,6 +494,7 @@
 					"$(inherited)",
 					"MODULE_VERSION=$(MODULE_VERSION)",
 					"PRODUCT_NAME=$(PRODUCT_NAME)",
+					"LILU_CUSTOM_IOKIT_INIT=1",
 				);
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
@@ -491,11 +512,11 @@
 				KERNEL_FRAMEWORK_HEADERS = "$(PROJECT_DIR)/MacKernelSDK/Headers";
 				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/MacKernelSDK/Library/x86_64";
 				MACOSX_DEPLOYMENT_TARGET = 10.14;
-				MARKETING_VERSION = 2.4.0;
+				MARKETING_VERSION = 2.5.0;
 				MODULE_NAME = org.ChefKiss.SMCRadeonSensors;
 				MODULE_START = "$(PRODUCT_NAME)_kern_start";
 				MODULE_STOP = "$(PRODUCT_NAME)_kern_stop";
-				MODULE_VERSION = 2.4.0;
+				MODULE_VERSION = 2.5.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				OTHER_LDFLAGS = "-static";

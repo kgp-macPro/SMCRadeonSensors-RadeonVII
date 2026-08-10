@@ -33,3 +33,32 @@ class RGPUPowerValue : public RadeonSMCValue
 protected:
     SMC_RESULT readAccess() APPLE_KEXT_OVERRIDE;
 };
+
+class RGPUActivePowerOneShotValue : public RadeonSMCValue
+{
+    using RadeonSMCValue::RadeonSMCValue;
+
+protected:
+    SMC_RESULT readAccess() APPLE_KEXT_OVERRIDE;
+};
+
+class RGPUFrequencyValue : public RadeonSMCValue
+{
+    SMCRSGPUFrequency frequency;
+
+public:
+    RGPUFrequencyValue(PRODUCT_NAME* provider, UInt32 index, SMCRSGPUFrequency frequency) :
+        RadeonSMCValue(provider, index), frequency{frequency}
+    { }
+
+protected:
+    SMC_RESULT readAccess() APPLE_KEXT_OVERRIDE;
+};
+
+class RGPUFanRPMValue : public RadeonSMCValue
+{
+    using RadeonSMCValue::RadeonSMCValue;
+
+protected:
+    SMC_RESULT readAccess() APPLE_KEXT_OVERRIDE;
+};
