@@ -1,5 +1,26 @@
 # Change log
 
+## 2.5.0 (10/08/2026)
+
+### Enhancements
+
+- Added hardware-validated Radeon VII/Vega20 `CG0C` GFXCLK and `CG0M` UCLK telemetry.
+- Added read-only `F7Ac`/`F7ID` fan telemetry with valid zero-RPM handling and `FNum` integration.
+- Added the pass-through Vega20 SMU traffic observer used by Active Power.
+- Added periodic `PG0R` Power from Apple's 92-byte Vega20 Table 6 using Apple's reserved-VRAM allocator and the allocator-provided native AMD MC address.
+- Preserved four explicit experimental opt-in boot arguments for telemetry activation.
+- Fixed the Lilu plugin bootstrap required for reliable `AMDRadeonX5000HWLibs` target routing.
+
+### Validation
+
+- Hardware-validated on AMD Radeon VII under macOS Tahoe builds `25F71`, `25G72`, and `25G76`.
+
+### Publication
+
+- Established the independent SMCRadeonSensors-RadeonVII publication on exact upstream commit `4bd3195f70d1510d6cdc26f7cead8ed860ba9b99`.
+- Preserved upstream Git ancestry, license, dependencies, and attribution.
+- Removed abandoned passive PMLog and one-shot helper research material from the publication product.
+
 ## 2.4.0 (14/11/2025)
 
 ### Enhancements
