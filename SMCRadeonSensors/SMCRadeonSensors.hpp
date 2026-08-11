@@ -42,11 +42,16 @@ class EXPORT PRODUCT_NAME : public IOService
 
     OSArray*    cards{nullptr};
     IONotifier* vsmcNotifier{nullptr};
+    IONotifier* frequencySleepWakeNotifier{nullptr};
+    _Atomic(bool) frequencyLifecycleNotifierRegistered;
     IOWorkLoop* smuSurveyWorkLoop{nullptr};
     IOTimerEventSource* smuSurveyTimer{nullptr};
+    _Atomic(bool) mp1TimerSuspended;
 
     void publishSMUSurveyDiagnostics();
     void publishActivePowerDiagnostics();
+    void publishVega20FrequencyLifecycleDiagnostics(
+        const Vega20FrequencyLifecycleView* suppliedView = nullptr);
     void stopSMUSurveyDiagnostics();
     static void smuSurveyTimerAction(OSObject* owner, IOTimerEventSource* sender);
 
@@ -65,4 +70,7 @@ public:
     IOReturn           getActivePowerOneShot(UInt32 index, UInt32* data);
 
     static bool vsmcNotificationHandler(void* target, void* refCon, IOService* newService, IONotifier* notifier);
+    static IOReturn frequencySleepWakeNotificationHandler(
+        void* target, void* refCon, UInt32 messageType, IOService* provider,
+        void* messageArgument, vm_size_t argSize);
 };

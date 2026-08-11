@@ -18,6 +18,8 @@ enum struct Vega20ActivePowerStage : UInt32
     PeriodicReady,
     Refreshing,
     Running,
+    Suspended,
+    NeedsRevalidation,
     FailedDisabled,
 };
 
@@ -70,6 +72,11 @@ struct Vega20ActivePowerView
     bool periodicEnabled{false};
     bool terminalDisabled{false};
     bool powerValid{false};
+    bool lifecycleSuspended{false};
+    bool wakeRevalidationPending{false};
+    bool wakeResourceValidated{false};
+    bool allocationReusedAfterWake{false};
+    bool allocationReacquiredAfterWake{false};
     bool earlyVega20Match{false};
     bool earlyIdentityAmbiguous{false};
     UInt16 earlyVendorID{0};
@@ -91,6 +98,13 @@ struct Vega20ActivePowerView
     UInt64 refreshSkippedBusy{0};
     UInt64 transactionCollisions{0};
     UInt64 lastSuccessAgeMs{0};
+    UInt64 lifecycleGeneration{0};
+    UInt64 lifecycleSuspendCount{0};
+    UInt64 lifecycleWakeCount{0};
+    UInt64 lifecycleRearmCount{0};
+    UInt64 lifecycleBlockedRefreshes{0};
+    UInt64 successfulAppleInitialiseCount{0};
+    UInt64 allocationEpoch{0};
     Vega20ActivePowerStage terminalStage{Vega20ActivePowerStage::Disabled};
     Vega20ActivePowerError terminalError{Vega20ActivePowerError::None};
 };
@@ -112,6 +126,9 @@ public:
                                    UInt64 registryEntryID, bool exactVega20);
     static void setPeriodicPathReady(bool ready);
     static void clearPeriodicPathReady();
+    static void suspendForSystemSleep(UInt64 generation);
+    static void markNeedsWakeRevalidation(UInt64 generation);
+    static bool tryResumeAfterWake(SMCRSCard* card);
     static IOReturn refresh(SMCRSCard* card);
     static IOReturn readPower(UInt32* watts);
     static void getDiagnostics(Vega20ActivePowerView* view);

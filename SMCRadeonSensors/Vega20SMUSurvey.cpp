@@ -87,6 +87,26 @@ _Atomic(UInt64) Count86 = ATOMIC_VAR_INIT(0);
 _Atomic(UInt64) Count9D = ATOMIC_VAR_INIT(0);
 _Atomic(UInt64) CountA6 = ATOMIC_VAR_INIT(0);
 _Atomic(UInt64) OtherCount = ATOMIC_VAR_INIT(0);
+_Atomic(UInt32) Last10Argument = ATOMIC_VAR_INIT(0);
+_Atomic(UInt32) Last11Argument = ATOMIC_VAR_INIT(0);
+_Atomic(UInt32) Last14Argument = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) Last10TimestampNs = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) Last11TimestampNs = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) Last14TimestampNs = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) Last10Generation = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) Last11Generation = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) Last14Generation = ATOMIC_VAR_INIT(0);
+_Atomic(UInt32) PendingAddressHigh = ATOMIC_VAR_INIT(0);
+_Atomic(UInt32) PendingAddressLow = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) LastTable6MCAddress = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) LastTable6Generation = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) CurrentLifecycleGeneration = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) PreSleepTable6MCAddress = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) TransitionTable6MCAddress = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) TransitionTable6TimestampNs = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) TransitionGeneration = ATOMIC_VAR_INIT(0);
+_Atomic(bool) TransitionTable6CaptureClaimed = ATOMIC_VAR_INIT(false);
+_Atomic(bool) TransitionTable6Observed = ATOMIC_VAR_INIT(false);
 
 bool patternFitsImage(mach_vm_address_t imageOffset, size_t patternSize, size_t imageSize)
 {
@@ -120,16 +140,67 @@ bool hasExactTargetPatterns(mach_vm_address_t target, mach_vm_address_t image, s
 
 UInt32 wrapSendMessage(void* smu, UInt32 message, UInt32 argument)
 {
-    atomic_store_explicit(&LastCallTimestampNs, getCurrentTimeNs(), memory_order_release);
+    const UInt64 nowNs = getCurrentTimeNs();
+    const UInt64 generation = atomic_load_explicit(
+        &CurrentLifecycleGeneration, memory_order_acquire);
+    atomic_store_explicit(&LastCallTimestampNs, nowNs, memory_order_release);
     const UInt64 packedCall = (static_cast<UInt64>(message) << 32) | argument;
     atomic_store_explicit(&LastCall, packedCall, memory_order_release);
     atomic_fetch_add_explicit(&TotalCalls, 1, memory_order_relaxed);
 
     _Atomic(UInt64)* bucket = nullptr;
     switch (message) {
-        case 0x10: bucket = &Count10; break;
-        case 0x11: bucket = &Count11; break;
-        case 0x14: bucket = &Count14; break;
+        case 0x10:
+            atomic_store_explicit(&Last10Argument, argument, memory_order_relaxed);
+            atomic_store_explicit(&Last10TimestampNs, nowNs, memory_order_relaxed);
+            atomic_store_explicit(&Last10Generation, generation, memory_order_release);
+            atomic_store_explicit(&PendingAddressHigh, argument, memory_order_release);
+            bucket = &Count10;
+            break;
+        case 0x11:
+            atomic_store_explicit(&Last11Argument, argument, memory_order_relaxed);
+            atomic_store_explicit(&Last11TimestampNs, nowNs, memory_order_relaxed);
+            atomic_store_explicit(&Last11Generation, generation, memory_order_release);
+            atomic_store_explicit(&PendingAddressLow, argument, memory_order_release);
+            bucket = &Count11;
+            break;
+        case 0x14: {
+            atomic_store_explicit(&Last14Argument, argument, memory_order_relaxed);
+            atomic_store_explicit(&Last14TimestampNs, nowNs, memory_order_relaxed);
+            atomic_store_explicit(&Last14Generation, generation, memory_order_release);
+            if (argument == 6) {
+                const UInt64 mcAddress =
+                    (static_cast<UInt64>(atomic_load_explicit(
+                         &PendingAddressHigh, memory_order_acquire)) << 32)
+                    | atomic_load_explicit(&PendingAddressLow, memory_order_acquire);
+                atomic_store_explicit(&LastTable6MCAddress, mcAddress,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&LastTable6Generation, generation,
+                                      memory_order_release);
+
+                const UInt64 transition = atomic_load_explicit(
+                    &TransitionGeneration, memory_order_acquire);
+                bool expected = false;
+                if (transition != 0 && generation == transition
+                    && atomic_load_explicit(&Last10Generation,
+                                            memory_order_acquire) == generation
+                    && atomic_load_explicit(&Last11Generation,
+                                            memory_order_acquire) == generation
+                    && atomic_compare_exchange_strong_explicit(
+                        &TransitionTable6CaptureClaimed, &expected, true,
+                        memory_order_acq_rel, memory_order_acquire))
+                {
+                    atomic_store_explicit(&TransitionTable6MCAddress, mcAddress,
+                                          memory_order_relaxed);
+                    atomic_store_explicit(&TransitionTable6TimestampNs, nowNs,
+                                          memory_order_relaxed);
+                    atomic_store_explicit(&TransitionTable6Observed, true,
+                                          memory_order_release);
+                }
+            }
+            bucket = &Count14;
+            break;
+        }
         case 0x2D: bucket = &Count2D; break;
         case 0x3C: bucket = &Count3C; break;
         case 0x86: bucket = &Count86; break;
@@ -188,6 +259,24 @@ bool Vega20SMUSurvey::diagnosticsRequested()
     return atomic_load_explicit(&GateEnabled, memory_order_acquire);
 }
 
+void Vega20SMUSurvey::beginSleepWakeGeneration(UInt64 generation)
+{
+    if (!diagnosticsRequested() || generation == 0) { return; }
+
+    atomic_store_explicit(&PreSleepTable6MCAddress,
+                          atomic_load_explicit(&LastTable6MCAddress,
+                                               memory_order_acquire),
+                          memory_order_relaxed);
+    atomic_store_explicit(&TransitionTable6MCAddress, 0, memory_order_relaxed);
+    atomic_store_explicit(&TransitionTable6TimestampNs, 0, memory_order_relaxed);
+    atomic_store_explicit(&TransitionTable6Observed, false, memory_order_relaxed);
+    atomic_store_explicit(&TransitionTable6CaptureClaimed, false,
+                          memory_order_relaxed);
+    atomic_store_explicit(&TransitionGeneration, generation, memory_order_relaxed);
+    atomic_store_explicit(&CurrentLifecycleGeneration, generation,
+                          memory_order_release);
+}
+
 void Vega20SMUSurvey::getDiagnostics(Vega20SMUSurveyView* view)
 {
     if (view == nullptr) { return; }
@@ -214,4 +303,29 @@ void Vega20SMUSurvey::getDiagnostics(Vega20SMUSurveyView* view)
     view->count9D = atomic_load_explicit(&Count9D, memory_order_acquire);
     view->countA6 = atomic_load_explicit(&CountA6, memory_order_acquire);
     view->otherCount = atomic_load_explicit(&OtherCount, memory_order_acquire);
+    view->last10Argument = atomic_load_explicit(&Last10Argument, memory_order_acquire);
+    view->last11Argument = atomic_load_explicit(&Last11Argument, memory_order_acquire);
+    view->last14Argument = atomic_load_explicit(&Last14Argument, memory_order_acquire);
+    view->last10TimestampNs = atomic_load_explicit(&Last10TimestampNs, memory_order_acquire);
+    view->last11TimestampNs = atomic_load_explicit(&Last11TimestampNs, memory_order_acquire);
+    view->last14TimestampNs = atomic_load_explicit(&Last14TimestampNs, memory_order_acquire);
+    view->last10Generation = atomic_load_explicit(&Last10Generation, memory_order_acquire);
+    view->last11Generation = atomic_load_explicit(&Last11Generation, memory_order_acquire);
+    view->last14Generation = atomic_load_explicit(&Last14Generation, memory_order_acquire);
+    view->lastTable6MCAddress = atomic_load_explicit(&LastTable6MCAddress, memory_order_acquire);
+    view->lastTable6Generation = atomic_load_explicit(&LastTable6Generation, memory_order_acquire);
+    view->preSleepTable6MCAddress = atomic_load_explicit(
+        &PreSleepTable6MCAddress, memory_order_acquire);
+    view->transitionTable6Observed = atomic_load_explicit(
+        &TransitionTable6Observed, memory_order_acquire);
+    view->transitionTable6MCAddress = atomic_load_explicit(
+        &TransitionTable6MCAddress, memory_order_acquire);
+    view->transitionTable6TimestampNs = atomic_load_explicit(
+        &TransitionTable6TimestampNs, memory_order_acquire);
+    view->transitionGeneration = atomic_load_explicit(
+        &TransitionGeneration, memory_order_acquire);
+    view->transitionTable6AddressStable = view->transitionTable6Observed
+                                          && view->preSleepTable6MCAddress != 0
+                                          && view->transitionTable6MCAddress
+                                                 == view->preSleepTable6MCAddress;
 }

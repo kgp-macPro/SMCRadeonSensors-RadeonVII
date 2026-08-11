@@ -24,6 +24,23 @@ struct Vega20SMUSurveyView
     UInt64 count9D{0};
     UInt64 countA6{0};
     UInt64 otherCount{0};
+    UInt32 last10Argument{0};
+    UInt32 last11Argument{0};
+    UInt32 last14Argument{0};
+    UInt64 last10TimestampNs{0};
+    UInt64 last11TimestampNs{0};
+    UInt64 last14TimestampNs{0};
+    UInt64 last10Generation{0};
+    UInt64 last11Generation{0};
+    UInt64 last14Generation{0};
+    UInt64 lastTable6MCAddress{0};
+    UInt64 lastTable6Generation{0};
+    UInt64 preSleepTable6MCAddress{0};
+    UInt64 transitionTable6MCAddress{0};
+    UInt64 transitionTable6TimestampNs{0};
+    UInt64 transitionGeneration{0};
+    bool transitionTable6Observed{false};
+    bool transitionTable6AddressStable{false};
 };
 
 class Vega20SMUSurvey
@@ -31,5 +48,6 @@ class Vega20SMUSurvey
 public:
     static void initialiseRouting();
     static bool diagnosticsRequested();
+    static void beginSleepWakeGeneration(UInt64 generation);
     static void getDiagnostics(Vega20SMUSurveyView* view);
 };

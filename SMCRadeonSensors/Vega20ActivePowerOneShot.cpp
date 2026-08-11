@@ -120,9 +120,10 @@ _Atomic(bool) TargetPatternMatch = ATOMIC_VAR_INIT(false);
 _Atomic(bool) AllocatorResolved = ATOMIC_VAR_INIT(false);
 _Atomic(bool) HookRouted = ATOMIC_VAR_INIT(false);
 _Atomic(UInt32) LiluRegistrationError = ATOMIC_VAR_INIT(0);
-_Atomic(bool) AllocationClaimed = ATOMIC_VAR_INIT(false);
 _Atomic(bool) AllocatorCalled = ATOMIC_VAR_INIT(false);
 _Atomic(UInt32) AllocatorCallCount = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) SuccessfulAppleInitialiseCount = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) AllocationEpoch = ATOMIC_VAR_INIT(0);
 _Atomic(bool) BufferAllocated = ATOMIC_VAR_INIT(false);
 _Atomic(bool) BufferPrepared = ATOMIC_VAR_INIT(false);
 _Atomic(uintptr_t) BufferCPUAddress = ATOMIC_VAR_INIT(0);
@@ -135,6 +136,17 @@ _Atomic(UInt64) LateRegistryEntryID = ATOMIC_VAR_INIT(0);
 _Atomic(bool) PeriodicPathReady = ATOMIC_VAR_INIT(false);
 _Atomic(bool) PeriodicEnabled = ATOMIC_VAR_INIT(false);
 _Atomic(bool) TerminalDisabled = ATOMIC_VAR_INIT(false);
+_Atomic(bool) LifecycleSuspended = ATOMIC_VAR_INIT(false);
+_Atomic(bool) WakeRevalidationPending = ATOMIC_VAR_INIT(false);
+_Atomic(bool) WakeResourceValidated = ATOMIC_VAR_INIT(false);
+_Atomic(bool) AllocationReusedAfterWake = ATOMIC_VAR_INIT(false);
+_Atomic(bool) AllocationReacquiredAfterWake = ATOMIC_VAR_INIT(false);
+_Atomic(UInt64) LifecycleGeneration = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) SuspendAllocationEpoch = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) LifecycleSuspendCount = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) LifecycleWakeCount = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) LifecycleRearmCount = ATOMIC_VAR_INIT(0);
+_Atomic(UInt64) LifecycleBlockedRefreshes = ATOMIC_VAR_INIT(0);
 _Atomic(UInt64) RefreshAttempts = ATOMIC_VAR_INIT(0);
 _Atomic(UInt64) RefreshSuccesses = ATOMIC_VAR_INIT(0);
 _Atomic(UInt64) RefreshSkippedBusy = ATOMIC_VAR_INIT(0);
@@ -338,6 +350,9 @@ UInt32 wrapSmuVega20Initialise(void* smuManager, UInt32 firmwareType)
         return result;
     }
 
+    const UInt64 initialiseEpoch = atomic_fetch_add_explicit(
+        &SuccessfulAppleInitialiseCount, 1, memory_order_acq_rel) + 1;
+
     if (!atomic_load_explicit(&GateEnabled, memory_order_acquire)
         || !atomic_load_explicit(&SurveyGateEnabled, memory_order_acquire)
         || atomic_load_explicit(&PassivePowerConflict, memory_order_acquire)
@@ -348,13 +363,9 @@ UInt32 wrapSmuVega20Initialise(void* smuManager, UInt32 firmwareType)
         return result;
     }
 
-    bool expected = false;
-    if (!atomic_compare_exchange_strong_explicit(
-            &AllocationClaimed, &expected, true, memory_order_acq_rel, memory_order_acquire))
-    {
-        return result;
-    }
-
+    // A later successful Apple initializer invocation is a canonical allocator
+    // epoch with a live PECI context. Allocate once for that invocation and
+    // atomically replace our retained CPU/MC pair only after it succeeds.
     setStage(Vega20ActivePowerStage::WaitingForAllocation);
     if (smuManager == nullptr) {
         failClosed(Vega20ActivePowerError::ApplePECIContextInvalid);
@@ -381,12 +392,15 @@ UInt32 wrapSmuVega20Initialise(void* smuManager, UInt32 firmwareType)
         return result;
     }
 
+    if (ActiveTransactionLock != nullptr) { IOLockLock(ActiveTransactionLock); }
     atomic_store_explicit(&BufferCPUAddress, reinterpret_cast<uintptr_t>(cpuPointer),
                           memory_order_relaxed);
     atomic_store_explicit(&BufferMCAddressHigh, addressHigh, memory_order_relaxed);
     atomic_store_explicit(&BufferMCAddressLow, addressLow, memory_order_relaxed);
     atomic_store_explicit(&BufferPrepared, true, memory_order_relaxed);
-    atomic_store_explicit(&BufferAllocated, true, memory_order_release);
+    atomic_store_explicit(&BufferAllocated, true, memory_order_relaxed);
+    atomic_store_explicit(&AllocationEpoch, initialiseEpoch, memory_order_release);
+    if (ActiveTransactionLock != nullptr) { IOLockUnlock(ActiveTransactionLock); }
     setStage(Vega20ActivePowerStage::WaitingForService);
     return result;
 }
@@ -496,6 +510,9 @@ void evaluateReadiness()
                        && atomic_load_explicit(&BufferAllocated, memory_order_acquire)
                        && atomic_load_explicit(&CardZeroEligible, memory_order_acquire)
                        && atomic_load_explicit(&PeriodicPathReady, memory_order_acquire)
+                       && !atomic_load_explicit(&LifecycleSuspended, memory_order_acquire)
+                       && !atomic_load_explicit(&WakeRevalidationPending,
+                                                memory_order_acquire)
                        && ActiveTransactionLock != nullptr;
     atomic_store_explicit(&PeriodicEnabled, ready, memory_order_release);
     if (ready) {
@@ -609,6 +626,114 @@ void Vega20ActivePowerOneShot::clearPeriodicPathReady()
     atomic_store_explicit(&PeriodicEnabled, false, memory_order_release);
 }
 
+void Vega20ActivePowerOneShot::suspendForSystemSleep(UInt64 generation)
+{
+    if (!diagnosticsRequested()) { return; }
+
+    if (atomic_load_explicit(&TerminalDisabled, memory_order_acquire)) {
+        atomic_store_explicit(&PowerSnapshot, 0, memory_order_release);
+        return;
+    }
+
+    atomic_store_explicit(&PeriodicEnabled, false, memory_order_release);
+    atomic_store_explicit(&LifecycleSuspended, true, memory_order_release);
+    atomic_store_explicit(&WakeRevalidationPending, false, memory_order_release);
+
+    if (ActiveTransactionLock != nullptr) { IOLockLock(ActiveTransactionLock); }
+    atomic_store_explicit(&PowerSnapshot, 0, memory_order_release);
+    atomic_store_explicit(&WakeResourceValidated, false, memory_order_relaxed);
+    atomic_store_explicit(&AllocationReusedAfterWake, false, memory_order_relaxed);
+    atomic_store_explicit(&AllocationReacquiredAfterWake, false, memory_order_relaxed);
+    atomic_store_explicit(&LifecycleGeneration, generation, memory_order_relaxed);
+    atomic_store_explicit(&SuspendAllocationEpoch,
+                          atomic_load_explicit(&AllocationEpoch, memory_order_acquire),
+                          memory_order_release);
+    atomic_fetch_add_explicit(&LifecycleSuspendCount, 1, memory_order_relaxed);
+    setStage(Vega20ActivePowerStage::Suspended);
+    if (ActiveTransactionLock != nullptr) { IOLockUnlock(ActiveTransactionLock); }
+}
+
+void Vega20ActivePowerOneShot::markNeedsWakeRevalidation(UInt64 generation)
+{
+    if (!diagnosticsRequested()) { return; }
+    if (atomic_load_explicit(&TerminalDisabled, memory_order_acquire)) { return; }
+    atomic_store_explicit(&LifecycleGeneration, generation, memory_order_relaxed);
+    atomic_store_explicit(&PeriodicEnabled, false, memory_order_release);
+    atomic_store_explicit(&LifecycleSuspended, false, memory_order_relaxed);
+    atomic_store_explicit(&WakeRevalidationPending, true, memory_order_release);
+    atomic_fetch_add_explicit(&LifecycleWakeCount, 1, memory_order_relaxed);
+    setStage(Vega20ActivePowerStage::NeedsRevalidation);
+}
+
+bool Vega20ActivePowerOneShot::tryResumeAfterWake(SMCRSCard* card)
+{
+    if (!diagnosticsRequested()
+        || !atomic_load_explicit(&WakeRevalidationPending, memory_order_acquire))
+    {
+        return true;
+    }
+    if (card == nullptr
+        || ActiveTransactionLock == nullptr
+        || card->getVega20FrequencyLifecycleState()
+               != Vega20FrequencyLifecycleState::Running
+        || atomic_load_explicit(&TerminalDisabled, memory_order_acquire))
+    {
+        return false;
+    }
+
+    IOLockLock(ActiveTransactionLock);
+    if (!atomic_load_explicit(&WakeRevalidationPending, memory_order_acquire)) {
+        IOLockUnlock(ActiveTransactionLock);
+        return true;
+    }
+
+    const UInt64 generation = atomic_load_explicit(&LifecycleGeneration,
+                                                    memory_order_acquire);
+    const UInt64 allocationEpoch = atomic_load_explicit(&AllocationEpoch,
+                                                        memory_order_acquire);
+    const UInt64 suspendedEpoch = atomic_load_explicit(&SuspendAllocationEpoch,
+                                                       memory_order_acquire);
+    const bool freshAllocation = allocationEpoch > suspendedEpoch;
+
+    Vega20SMUSurveyView survey;
+    Vega20SMUSurvey::getDiagnostics(&survey);
+    // Numeric pointer/address persistence alone is not authorization. Reuse is
+    // accepted only when the passive Apple sender proves that a new-generation
+    // 0x10/0x11/Table-6 0x14 sequence re-establishes the same Apple descriptor
+    // MC address. Together with the unchanged initializer/allocation epoch,
+    // this is the runtime proof that the retained reserved-VRAM provider epoch
+    // and its CPU mapping remain live.
+    const bool stableAppleReservedVRAMEpoch =
+        allocationEpoch != 0 && allocationEpoch == suspendedEpoch
+        && survey.transitionGeneration == generation
+        && survey.transitionTable6Observed
+        && survey.transitionTable6AddressStable;
+    const bool resourceValidated = freshAllocation || stableAppleReservedVRAMEpoch;
+    const bool addressValid = atomic_load_explicit(&BufferCPUAddress,
+                                                   memory_order_acquire) != 0
+                              && (atomic_load_explicit(&BufferMCAddressHigh,
+                                                       memory_order_acquire) != 0
+                                  || atomic_load_explicit(&BufferMCAddressLow,
+                                                          memory_order_acquire) != 0);
+    if (!resourceValidated || !addressValid) {
+        IOLockUnlock(ActiveTransactionLock);
+        return false;
+    }
+
+    atomic_store_explicit(&WakeResourceValidated, true, memory_order_relaxed);
+    atomic_store_explicit(&AllocationReacquiredAfterWake, freshAllocation,
+                          memory_order_relaxed);
+    atomic_store_explicit(&AllocationReusedAfterWake,
+                          stableAppleReservedVRAMEpoch, memory_order_relaxed);
+    atomic_store_explicit(&WakeRevalidationPending, false, memory_order_release);
+    atomic_fetch_add_explicit(&LifecycleRearmCount, 1, memory_order_relaxed);
+    setStage(Vega20ActivePowerStage::PeriodicReady);
+    IOLockUnlock(ActiveTransactionLock);
+
+    evaluateReadiness();
+    return atomic_load_explicit(&PeriodicEnabled, memory_order_acquire);
+}
+
 IOReturn Vega20ActivePowerOneShot::refresh(SMCRSCard* card)
 {
     evaluateReadiness();
@@ -616,6 +741,12 @@ IOReturn Vega20ActivePowerOneShot::refresh(SMCRSCard* card)
         || !atomic_load_explicit(&PeriodicEnabled, memory_order_acquire)
         || atomic_load_explicit(&TerminalDisabled, memory_order_acquire))
     {
+        if (atomic_load_explicit(&LifecycleSuspended, memory_order_acquire)
+            || atomic_load_explicit(&WakeRevalidationPending, memory_order_acquire))
+        {
+            atomic_fetch_add_explicit(&LifecycleBlockedRefreshes, 1,
+                                      memory_order_relaxed);
+        }
         return kIOReturnNotReady;
     }
 
@@ -636,6 +767,14 @@ IOReturn Vega20ActivePowerOneShot::refresh(SMCRSCard* card)
     }
 
     IOLockLock(ActiveTransactionLock);
+    if (atomic_load_explicit(&LifecycleSuspended, memory_order_acquire)
+        || atomic_load_explicit(&WakeRevalidationPending, memory_order_acquire))
+    {
+        IOLockUnlock(ActiveTransactionLock);
+        atomic_fetch_add_explicit(&LifecycleBlockedRefreshes, 1,
+                                  memory_order_relaxed);
+        return kIOReturnNotReady;
+    }
     Vega20SMUSurveyView surveyBeforeTransaction;
     Vega20SMUSurvey::getDiagnostics(&surveyBeforeTransaction);
     if (!sameSurveyWindow(surveyBeforeLock, surveyBeforeTransaction)
@@ -676,32 +815,43 @@ IOReturn Vega20ActivePowerOneShot::refresh(SMCRSCard* card)
         atomic_store_explicit(&LastResponse14, transactionResult.response14,
                               memory_order_release);
     }
-    IOLockUnlock(ActiveTransactionLock);
-
     switch (transactionStatus) {
         case Vega20ActivePowerTransactionStatus::Success: break;
+        case Vega20ActivePowerTransactionStatus::LifecycleUnavailable:
+        case Vega20ActivePowerTransactionStatus::PreflightNotReady:
+            IOLockUnlock(ActiveTransactionLock);
+            atomic_fetch_add_explicit(&LifecycleBlockedRefreshes, 1,
+                                      memory_order_relaxed);
+            setStage(Vega20ActivePowerStage::Running);
+            return kIOReturnNotReady;
         case Vega20ActivePowerTransactionStatus::AppleTraffic:
             if (transactionResult.response10 == UnsetResponse) {
+                IOLockUnlock(ActiveTransactionLock);
                 atomic_fetch_add_explicit(&RefreshSkippedBusy, 1, memory_order_relaxed);
                 setStage(atomic_load_explicit(&RefreshSuccesses, memory_order_acquire) == 0
                              ? Vega20ActivePowerStage::PeriodicReady
                              : Vega20ActivePowerStage::Running);
                 return kIOReturnBusy;
             }
+            IOLockUnlock(ActiveTransactionLock);
             atomic_fetch_add_explicit(&TransactionCollisions, 1, memory_order_relaxed);
             failClosed(Vega20ActivePowerError::AppleTrafficObserved);
             return kIOReturnBusy;
         case Vega20ActivePowerTransactionStatus::HighFailed:
+            IOLockUnlock(ActiveTransactionLock);
             failClosed(Vega20ActivePowerError::DriverDramAddrHighFailed);
             return kIOReturnIOError;
         case Vega20ActivePowerTransactionStatus::LowFailed:
+            IOLockUnlock(ActiveTransactionLock);
             failClosed(Vega20ActivePowerError::DriverDramAddrLowFailed);
             return kIOReturnIOError;
         case Vega20ActivePowerTransactionStatus::TransferFailed:
+            IOLockUnlock(ActiveTransactionLock);
             failClosed(Vega20ActivePowerError::TransferTableFailed);
             return kIOReturnIOError;
         case Vega20ActivePowerTransactionStatus::Invalid:
         case Vega20ActivePowerTransactionStatus::MappingFailed:
+            IOLockUnlock(ActiveTransactionLock);
             failClosed(Vega20ActivePowerError::BufferUnavailable);
             return kIOReturnNotReady;
     }
@@ -714,6 +864,7 @@ IOReturn Vega20ActivePowerOneShot::refresh(SMCRSCard* card)
         changed |= value != Sentinel;
     }
     if (!changed) {
+        IOLockUnlock(ActiveTransactionLock);
         failClosed(Vega20ActivePowerError::MetricsUnchanged);
         return kIOReturnIOError;
     }
@@ -722,6 +873,7 @@ IOReturn Vega20ActivePowerOneShot::refresh(SMCRSCard* card)
                          | (static_cast<UInt32>(OwnedMetricsCopy[CurrSocketPowerOffset + 1]) << 8);
     atomic_store_explicit(&LastPowerWatts, watts, memory_order_relaxed);
     if (watts > MaximumEncodableWatts) {
+        IOLockUnlock(ActiveTransactionLock);
         failClosed(Vega20ActivePowerError::PowerImplausible);
         return kIOReturnOverrun;
     }
@@ -729,6 +881,7 @@ IOReturn Vega20ActivePowerOneShot::refresh(SMCRSCard* card)
     atomic_store_explicit(&PowerSnapshot, makePowerSnapshot(watts), memory_order_release);
     atomic_fetch_add_explicit(&RefreshSuccesses, 1, memory_order_relaxed);
     setStage(Vega20ActivePowerStage::Running);
+    IOLockUnlock(ActiveTransactionLock);
     return kIOReturnSuccess;
 }
 
@@ -771,6 +924,16 @@ void Vega20ActivePowerOneShot::getDiagnostics(Vega20ActivePowerView* view)
     view->cardZeroEligible = atomic_load_explicit(&CardZeroEligible, memory_order_acquire);
     view->periodicEnabled = atomic_load_explicit(&PeriodicEnabled, memory_order_acquire);
     view->terminalDisabled = atomic_load_explicit(&TerminalDisabled, memory_order_acquire);
+    view->lifecycleSuspended = atomic_load_explicit(&LifecycleSuspended,
+                                                    memory_order_acquire);
+    view->wakeRevalidationPending = atomic_load_explicit(
+        &WakeRevalidationPending, memory_order_acquire);
+    view->wakeResourceValidated = atomic_load_explicit(
+        &WakeResourceValidated, memory_order_acquire);
+    view->allocationReusedAfterWake = atomic_load_explicit(
+        &AllocationReusedAfterWake, memory_order_acquire);
+    view->allocationReacquiredAfterWake = atomic_load_explicit(
+        &AllocationReacquiredAfterWake, memory_order_acquire);
     view->earlyVega20Match = atomic_load_explicit(&EarlyIdentityMatch, memory_order_acquire);
     view->earlyIdentityAmbiguous =
         atomic_load_explicit(&EarlyIdentityAmbiguous, memory_order_acquire);
@@ -787,6 +950,20 @@ void Vega20ActivePowerOneShot::getDiagnostics(Vega20ActivePowerView* view)
     view->refreshSkippedBusy = atomic_load_explicit(&RefreshSkippedBusy, memory_order_acquire);
     view->transactionCollisions =
         atomic_load_explicit(&TransactionCollisions, memory_order_acquire);
+    view->lifecycleGeneration = atomic_load_explicit(&LifecycleGeneration,
+                                                     memory_order_acquire);
+    view->lifecycleSuspendCount = atomic_load_explicit(&LifecycleSuspendCount,
+                                                       memory_order_acquire);
+    view->lifecycleWakeCount = atomic_load_explicit(&LifecycleWakeCount,
+                                                    memory_order_acquire);
+    view->lifecycleRearmCount = atomic_load_explicit(&LifecycleRearmCount,
+                                                     memory_order_acquire);
+    view->lifecycleBlockedRefreshes = atomic_load_explicit(
+        &LifecycleBlockedRefreshes, memory_order_acquire);
+    view->successfulAppleInitialiseCount = atomic_load_explicit(
+        &SuccessfulAppleInitialiseCount, memory_order_acquire);
+    view->allocationEpoch = atomic_load_explicit(&AllocationEpoch,
+                                                 memory_order_acquire);
     view->lastHighResponse = atomic_load_explicit(&LastResponse10, memory_order_acquire);
     view->lastLowResponse = atomic_load_explicit(&LastResponse11, memory_order_acquire);
     view->lastTransfer14Response = atomic_load_explicit(&LastResponse14, memory_order_acquire);
@@ -815,6 +992,8 @@ const char* Vega20ActivePowerOneShot::stageName(Vega20ActivePowerStage stage)
         case Vega20ActivePowerStage::PeriodicReady: return "PERIODIC_READY";
         case Vega20ActivePowerStage::Refreshing: return "REFRESHING";
         case Vega20ActivePowerStage::Running: return "RUNNING";
+        case Vega20ActivePowerStage::Suspended: return "SUSPENDED";
+        case Vega20ActivePowerStage::NeedsRevalidation: return "NEEDS_REVALIDATION";
         case Vega20ActivePowerStage::FailedDisabled: return "FAILED_DISABLED";
     }
     return "INVALID";
