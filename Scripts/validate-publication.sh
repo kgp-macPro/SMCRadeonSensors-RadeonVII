@@ -53,6 +53,7 @@ required_files=(
     README.md
     Changelog.md
     RELEASE_NOTES/2.5.0.md
+    RELEASE_NOTES/2.5.1.md
     Documentation/VALIDATION.md
     Documentation/TECHNICAL_NOTES.md
     Documentation/UPSTREAM.md
@@ -77,11 +78,11 @@ project=SMCRadeonSensors.xcodeproj/project.pbxproj
 source_root=SMCRadeonSensors
 
 for setting in CURRENT_PROJECT_VERSION MARKETING_VERSION MODULE_VERSION; do
-    count="$(/usr/bin/grep -Ec "${setting} = 2\\.5\\.0;" "$project")"
+    count="$(/usr/bin/grep -Ec "${setting} = 2\\.5\\.1;" "$project")"
     if [[ "$count" -eq 3 ]]; then
-        pass "$setting is consistently 2.5.0"
+        pass "$setting is consistently 2.5.1"
     else
-        fail "$setting expected three 2.5.0 definitions, found $count"
+        fail "$setting expected three 2.5.1 definitions, found $count"
     fi
 done
 

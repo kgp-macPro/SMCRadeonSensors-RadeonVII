@@ -10,9 +10,9 @@ SMCRadeonSensors-RadeonVII is an independent derivative of [ChefKissInc/SMCRadeo
 
 The project also restores the Lilu plugin bootstrap required for reliable Apple HWLibs target routing.
 
-Version 2.5.0 publishes the implementation hardware-validated on AMD Radeon VII under macOS Tahoe. It uses no macOS build-number allowlist: authorization is based on the AMD/Vega20 hardware identity and the actual Apple `AMDRadeonX5000HWLibs` implementation contract found at runtime. Validation is limited to the releases listed below.
+Version 2.5.1 adds hardware-validated sleep/wake recovery to the Radeon VII implementation introduced in 2.5.0. Dynamic Vega20 MP1 telemetry (`CG0C`, `CG0M`, `F7Ac`, and `PG0R`) was restored across three consecutive Radeon VII sleep/wake cycles. It uses no macOS build-number allowlist: authorization is based on the AMD/Vega20 hardware identity and the actual Apple `AMDRadeonX5000HWLibs` implementation contract found at runtime. Validation is limited to the releases listed below.
 
-See the [2.5.0 Release Notes](RELEASE_NOTES/2.5.0.md) for the first publication summary.
+See the [2.5.1 Release Notes](RELEASE_NOTES/2.5.1.md) for the maintenance-release summary.
 
 ## Features
 
@@ -61,14 +61,14 @@ The kext does not require an IOMapper/IOMMU mapping for its Vega20 metrics desti
 1. Preserve a working OpenCore/EFI backup and the currently deployed kext.
 2. Replace the ordinary upstream `SMCRadeonSensors.kext` in `EFI/OC/Kexts` with this project's `SMCRadeonSensors.kext`.
 3. Keep only one `org.ChefKiss.SMCRadeonSensors` entry in `config.plist`; do not load upstream SMCRadeonSensors and this fork simultaneously.
-4. Add only the explicitly desired boot arguments. Full Radeon VII telemetry in 2.5.0 uses all four arguments below.
+4. Add only the explicitly desired boot arguments. Full Radeon VII telemetry in 2.5.1 uses all four arguments below.
 5. Reboot through the operator's normal OpenCore deployment procedure and verify the loaded identifier/version before testing.
 
 This repository does not automate EFI deployment.
 
 ## Boot arguments
 
-The explicit experimental opt-in gates are intentionally retained for the 2.5.0 release.
+The explicit experimental opt-in gates are intentionally retained for the 2.5.1 release.
 
 | Boot argument | Function |
 | --- | --- |
@@ -89,7 +89,7 @@ Without these arguments, the added Frequency, Fan, Survey, and Active Power path
 
 The Power path is a cached periodic producer; reading `PG0R` never initiates hardware activity.
 
-After Apple's Vega20 initializer succeeds, the kext makes one allocation through Apple's reserved-VRAM allocator and retains the returned CPU mapping plus native AMD MC high/low address. Once per 1000 ms refresh attempt, after a non-blocking 250 ms Apple-SMU quiet-age check, it:
+After each successful Apple Vega20 initialization epoch, the kext makes one allocation through Apple's reserved-VRAM allocator and retains the returned CPU mapping plus native AMD MC high/low address for that epoch. After wake, Apple's reinitialization supplies a fresh live allocator context and the kext acquires a fresh destination before resuming periodic Power. Once per 1000 ms refresh attempt, after a non-blocking 250 ms Apple-SMU quiet-age check, it:
 
 1. programs `SetDriverDramAddrHigh` (`0x10`);
 2. programs `SetDriverDramAddrLow` (`0x11`);

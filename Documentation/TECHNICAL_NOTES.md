@@ -74,6 +74,12 @@ Both DriverDramAddr halves are reprogrammed before every `0x14`. A busy pre-tran
 
 `PG0R` is a read-only `sp96` view of this owned snapshot. Its SMC read path never performs an SMU operation.
 
+## Sleep/wake lifecycle
+
+Dynamic Vega20 MP1 telemetry is quiesced across system sleep. The wake callback marks the shared lifecycle for revalidation but does not itself issue telemetry MP1 commands. Frequency and fan telemetry lazily revalidate MP1 readiness before resuming their existing `0x2D` and `0x3C` paths.
+
+Periodic Power is stopped for sleep and resumes only after a live post-wake destination is validated. On the hardware-validated Radeon VII runtime, Apple reruns `_SmuVega20_Initialize` after wake, establishing a new allocator epoch. The existing `_PECI_AllocateFBMemory(0x5C)` path then acquires a fresh Apple reserved-VRAM CPU mapping and native AMD MC address; the unchanged `0x10` → `0x11` → `0x14` Table-6 transaction resumes afterward. One timer source is retained and rearmed once per wake. `PG0R` remains cache-only.
+
 ## Locking
 
 - Frequency: Vega20 clock lock → per-card SMC mailbox lock → register lock

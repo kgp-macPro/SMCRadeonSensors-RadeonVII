@@ -64,6 +64,25 @@ The installed `AMDRadeonX5000HWLibs` binaries from `25F71`, `25G72`, and `25G76`
 
 The kext contains no OS/build-number authorization table. It validates the loaded target implementation and fails closed if the expected contract is absent.
 
+## 2.5.1 sleep/wake validation
+
+- Hardware: AMD Radeon VII / Vega20 (`1002:66AF`)
+- Cold-boot baseline: PASS
+- Three consecutive sleep/wake cycles: PASS
+
+| Telemetry | Post-wake result |
+| --- | --- |
+| `CG0C` | PASS; restored and dynamic |
+| `CG0M` | PASS; restored and dynamic |
+| `F7Ac` | PASS; successful valid `0 RPM` |
+| `PG0R` | PASS; dynamic periodic Power resumed |
+| `TGDD` | PASS; remained functional |
+| `F7ID` / `FNum` | Unchanged and readable |
+
+The periodic Power engine was quiesced across sleep and rearmed once per wake. Apple's post-wake Vega20 initialization established a fresh allocator epoch, and the kext acquired a fresh Apple reserved-VRAM/native-MC destination before resuming Power. Runtime diagnostics remained `PowerValid = Yes`, `TerminalDisabled = No`, `TerminalError = NONE`, with zero transaction collisions.
+
+A fresh reboot followed by normal manual system Sleep also passed. No panic or GPU reset was observed during validation.
+
 ## Scope and remaining limitations
 
 - Only Radeon VII `1002:66AF` has been hardware-tested.

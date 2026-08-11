@@ -1,5 +1,17 @@
 # Change log
 
+## 2.5.1 (11/08/2026)
+
+### Sleep/Wake Reliability
+
+- Added a coordinated Vega20 MP1 telemetry sleep/wake lifecycle.
+- Added post-wake GFXCLK/UCLK recovery for `CG0C`/`CG0M`.
+- Added post-wake Radeon VII fan-RPM recovery for `F7Ac`.
+- Added safe suspend/rearm handling for periodic `PG0R` Power telemetry.
+- Reacquires a fresh Apple reserved-VRAM/native-MC Power destination when Apple's Vega20 initialization creates a new allocator epoch.
+- Hardware-validated across three consecutive Radeon VII sleep/wake cycles.
+- Preserved the existing SMC key semantics and telemetry algorithms.
+
 ## 2.5.0 (10/08/2026)
 
 ### Enhancements
