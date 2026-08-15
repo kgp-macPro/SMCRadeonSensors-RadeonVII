@@ -110,7 +110,7 @@ The validation Radeon VII is water-cooled, so its successful fan result is `0 RP
 
 ## Monitoring applications
 
-The kext exports SMC telemetry through VirtualSMC independently of any frontend. [AppleMonitorCenter](https://github.com/LorysMay/App-Center/tree/main/macOS/AppleMonitorCenter), maintained and provided by LorysMay, was the primary graphical monitoring frontend used during Radeon VII validation. `smcread` was used separately for direct SMC metadata/value verification:
+The kext exports SMC telemetry through VirtualSMC independently of any frontend. [AppleMonitorCenter](https://github.com/LorysMay/AppleMonitorCenter), maintained and provided by LorysMay, was the primary graphical monitoring frontend used during Radeon VII validation. `smcread` was used separately for direct SMC metadata/value verification:
 
 ```sh
 smcread -s | grep -E 'PG0R|CG0C|CG0M|FNum|F7Ac|F7ID|TGDD'
