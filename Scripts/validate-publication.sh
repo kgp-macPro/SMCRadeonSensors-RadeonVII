@@ -168,7 +168,7 @@ require_text 'Documentation/Images/AppleMonitorCenter-RadeonVII-GPU-Telemetry\.p
     'README hero image path is valid'
 require_text 'Documentation/Images/AppleMonitorCenter-RadeonVII-Overview\.png' README.md \
     'README validation image path is valid'
-require_text 'https://github\.com/LorysMay/App-Center/tree/main/macOS/AppleMonitorCenter' README.md \
+require_text 'https://github\.com/LorysMay/AppleMonitorCenter' README.md \
     'README links AppleMonitorCenter explicitly'
 require_text 'ChatGPT and Codex assisted under continuous human direction' README.md \
     'AI-assistance disclosure is present'
