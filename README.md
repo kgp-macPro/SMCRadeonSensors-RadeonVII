@@ -145,7 +145,7 @@ The product remains `SMCRadeonSensors.kext`, bundle identifier `org.ChefKiss.SMC
 
 ### Project contributors
 
-**KGP / kgp-macPro** — Project lead; original Radeon VII telemetry gap identification; experimental design; hardware, operating-system, and multi-build runtime validation; evidence collection; technical review; and publication.
+**[KGP / kgp-macPro](https://github.com/kgp-macPro)** — Project lead; original Radeon VII telemetry gap identification; experimental design; hardware, operating-system, and multi-build runtime validation; evidence collection; technical review; and publication.
 
 **LorysMay** — Project collaborator; contributed the Vega20 SMU message-sniffer/full-survey work and the active SMU metrics-transfer direction used during the Power investigation; provided independent technical cross-checking, implementation feedback, and continuous AppleMonitorCenter adaptation in support of Radeon VII telemetry validation.
 
@@ -161,7 +161,7 @@ The product remains `SMCRadeonSensors.kext`, bundle identifier `org.ChefKiss.SMC
 
 **Linux / AMDGPU contributors** — Temperature and AMD hardware behavior references credited by upstream.
 
-**Acidanthera** — Lilu, VirtualSMC, and MacKernelSDK.
+**[Acidanthera](https://github.com/acidanthera)** — Lilu, VirtualSMC, and MacKernelSDK.
 
 **AMD** — Radeon hardware and published hardware interfaces.
 
