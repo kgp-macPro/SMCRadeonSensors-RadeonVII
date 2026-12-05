@@ -153,25 +153,25 @@ The product remains `SMCRadeonSensors.kext`, bundle identifier `org.ChefKiss.SMC
 
 **[KGP / kgp-macPro](https://github.com/kgp-macPro)** — Project lead; original Radeon VII telemetry gap identification; experimental design; hardware, operating-system, and multi-build runtime validation; evidence collection; technical review; and publication.
 
-**LorysMay** — Project collaborator; contributed the Vega20 SMU message-sniffer/full-survey work and the active SMU metrics-transfer direction used during the Power investigation; provided independent technical cross-checking, implementation feedback, and continuous AppleMonitorCenter adaptation in support of Radeon VII telemetry validation.
+**[LorysMay](https://github.com/LorysMay)** — Project collaborator; contributed the Vega20 SMU message-sniffer/full-survey work and the active SMU metrics-transfer direction used during the Power investigation; provided independent technical cross-checking, implementation feedback, and continuous AppleMonitorCenter adaptation in support of Radeon VII telemetry validation.
 
-**ChatGPT by OpenAI** — Technical research and reasoning partner for evidence analysis, hypothesis refinement, experiment planning, runtime-result interpretation, safety boundaries, and documentation development.
+**ChatGPT by [OpenAI](https://github.com/openai)** — Technical research and reasoning partner for evidence analysis, hypothesis refinement, experiment planning, runtime-result interpretation, safety boundaries, and documentation development.
 
-**OpenAI Codex CLI** — Repository and source analysis, implementation, static validation, automated testing, build verification, release packaging, Git-history construction, and publication auditing.
+**[OpenAI Codex CLI](https://github.com/openai/codex)** — Repository and source analysis, implementation, static validation, automated testing, build verification, release packaging, Git-history construction, and publication auditing.
 
 ### Upstream / platform attribution
 
-**ChefKissInc / SMCRadeonSensors** — Upstream project and codebase from which this independent project is derived. Its Git ancestry, copyright notices, license, and existing credits are preserved.
+**[ChefKissInc](https://github.com/ChefKissInc) / [SMCRadeonSensors](https://github.com/ChefKissInc/SMCRadeonSensors)** — Upstream project and codebase from which this independent project is derived. Its Git ancestry, copyright notices, license, and existing credits are preserved.
 
-**Apple** — macOS and the native AMD Radeon/Vega20 driver and SMU implementations studied and used as runtime contracts by this project.
+**[Apple](https://github.com/apple)** — macOS and the native AMD Radeon/Vega20 driver and SMU implementations studied and used as runtime contracts by this project.
 
 **Linux / AMDGPU contributors** — Temperature and AMD hardware behavior references credited by upstream.
 
 **[Acidanthera](https://github.com/acidanthera)** — Lilu, VirtualSMC, and MacKernelSDK.
 
-**AMD** — Radeon hardware and published hardware interfaces.
+**[AMD](https://github.com/amd)** — Radeon hardware and published hardware interfaces.
 
-**Aluveitie** and **FakeSMC3 contributors** — Earlier Radeon sensor work acknowledged by upstream.
+**[Aluveitie](https://github.com/aluveitie/RadeonSensor)** and **[FakeSMC3 contributors](https://github.com/CloverHackyColor/FakeSMC3_with_plugins)** — Earlier Radeon sensor work acknowledged by upstream.
 
 LorysMay's experimental Power implementation is not represented as identical to the final implementation. His work established the sniffer/full-survey and active `0x10`/`0x11`/`0x14` metrics-transfer direction. The final KGP-project path additionally uses the audited Apple Table-6 allocation flow, Apple-owned reserved VRAM, allocator-returned CPU/native AMD MC addresses, periodic transaction/cache integration, persistent diagnostics, and multi-build hardware validation.
 
