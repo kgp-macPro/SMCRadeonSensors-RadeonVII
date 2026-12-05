@@ -18,6 +18,14 @@ The same periodic implementation was hardware-tested on:
 
 This table records manual hardware validation, not a claim about unlisted releases.
 
+## 2.5.2 Golden Gate validation
+
+The source-equivalent 2.5.1 candidate booted on a physical Intel X299 Mac Pro with Radeon VII under macOS 27.2.1 Golden Gate, build `26B131`. The EFI and loaded kext version were read back after reboot. The direct SMC probe returned `PG0R = 23 W`, and the sensor reported `PowerValid = Yes`, 226 successful refreshes in 226 attempts, no terminal error, and zero transaction collisions. AppleMonitorCenter displayed changing GPU watts with frequency and temperature. This Radeon VII has a water block, so its successful fan reading is `0 RPM`.
+
+The same candidate reached the Golden Gate login screen in an HVF VM and ran for 150 seconds without a kernel panic. Standard VGA in that VM cannot validate Radeon telemetry.
+
+The packaged 2.5.2 binary differs in version metadata and still needs a physical regression test. The Tahoe identity-order correction is present in the shared source, but this exact 2.5.2 package has not been retested on Tahoe. Golden Gate sleep/wake was not tested.
+
 ## Direct SMC verification
 
 The backend was verified independently of AppleMonitorCenter with read-only `smcread` enumeration and sampling.

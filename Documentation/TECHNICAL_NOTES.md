@@ -6,6 +6,8 @@ The added paths require AMD vendor `0x1002`, Vega20 classification, and a PCI de
 
 The implementation deliberately has no Active-Power-only `0x66AF` comparison. Radeon VII is the validated device, while the retained range is the real Vega20 selector.
 
+Lilu's early PCI scan and VirtualSMC's card-zero registration may complete in either order. The earlier implementation interpreted a still-pending early scan as a physical-identity mismatch and latched Active Power off for that boot. The shared Tahoe/Golden Gate code now records the late identity, waits for the early identity, and only then compares vendor, device ID, and registry-entry ID. Until both identities match, no Active Power transaction is eligible. A real mismatch still disables the path for the boot. This addresses the boot-dependent missing `PG0R` observed on Tahoe without changing the boot arguments.
+
 The four paths remain explicitly gated by:
 
 - `-smcrv20clockpoc`

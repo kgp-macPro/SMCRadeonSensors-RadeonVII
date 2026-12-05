@@ -3,6 +3,7 @@
 
 #include "Vega20SMUSurvey.hpp"
 #include <Headers/kern_api.hpp>
+#include <Headers/kern_version.hpp>
 #include <Headers/kern_patcher.hpp>
 #include <Headers/kern_time.hpp>
 #include <Headers/kern_util.hpp>
@@ -243,7 +244,13 @@ void targetKextLoaded(void*, KernelPatcher& patcher, size_t index,
 
 void Vega20SMUSurvey::initialiseRouting()
 {
-    const bool gateEnabled = checkKernelArgument(BootArgument);
+    // The verified Darwin-27 image carries the same 25G342 HWLibs donor.
+    // Every target load still requires the live sender entry and mailbox
+    // contract to match before this passive observer is routed.
+    const auto kernel = getKernelVersion();
+    const bool eligibleKernel = kernel == KernelVersion::Tahoe
+                                || static_cast<int>(kernel) == 27;
+    const bool gateEnabled = eligibleKernel && checkKernelArgument(BootArgument);
     atomic_store_explicit(&GateEnabled, gateEnabled, memory_order_release);
     if (!gateEnabled) { return; }
 

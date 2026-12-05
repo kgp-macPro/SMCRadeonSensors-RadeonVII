@@ -54,11 +54,15 @@ required_files=(
     Changelog.md
     RELEASE_NOTES/2.5.0.md
     RELEASE_NOTES/2.5.1.md
+    RELEASE_NOTES/2.5.2.md
     Documentation/VALIDATION.md
     Documentation/TECHNICAL_NOTES.md
     Documentation/UPSTREAM.md
     Documentation/Images/AppleMonitorCenter-RadeonVII-GPU-Telemetry.png
     Documentation/Images/AppleMonitorCenter-RadeonVII-Overview.png
+    Documentation/Images/AppleMonitorCenter-GoldenGate-GPU-Power.png
+    Documentation/Images/AppleMonitorCenter-GoldenGate-MenuBar-Power.png
+    Documentation/Images/AppleMonitorCenter-GoldenGate-Overview-Power.png
     Scripts/build-release.sh
     Scripts/validate-publication.sh
     .github/workflows/ci.yml
@@ -78,11 +82,11 @@ project=SMCRadeonSensors.xcodeproj/project.pbxproj
 source_root=SMCRadeonSensors
 
 for setting in CURRENT_PROJECT_VERSION MARKETING_VERSION MODULE_VERSION; do
-    count="$(/usr/bin/grep -Ec "${setting} = 2\\.5\\.1;" "$project")"
+    count="$(/usr/bin/grep -Ec "${setting} = 2\\.5\\.2;" "$project")"
     if [[ "$count" -eq 3 ]]; then
-        pass "$setting is consistently 2.5.1"
+        pass "$setting is consistently 2.5.2"
     else
-        fail "$setting expected three 2.5.1 definitions, found $count"
+        fail "$setting expected three 2.5.2 definitions, found $count"
     fi
 done
 
@@ -164,9 +168,11 @@ else
     pass 'no tracked private/local machine paths found'
 fi
 
-require_text 'Documentation/Images/AppleMonitorCenter-RadeonVII-GPU-Telemetry\.png' README.md \
+require_text 'Documentation/Images/AppleMonitorCenter-GoldenGate-GPU-Power\.png' README.md \
     'README hero image path is valid'
-require_text 'Documentation/Images/AppleMonitorCenter-RadeonVII-Overview\.png' README.md \
+require_text 'Documentation/Images/AppleMonitorCenter-GoldenGate-MenuBar-Power\.png' README.md \
+    'README menu-bar image path is valid'
+require_text 'Documentation/Images/AppleMonitorCenter-GoldenGate-Overview-Power\.png' README.md \
     'README validation image path is valid'
 require_text 'https://github\.com/LorysMay/AppleMonitorCenter' README.md \
     'README links AppleMonitorCenter explicitly'

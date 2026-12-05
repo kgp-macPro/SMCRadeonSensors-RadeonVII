@@ -1,5 +1,15 @@
 # Change log
 
+## 2.5.2 (05/12/2026)
+
+### Golden Gate and shared identity fix
+
+- Enabled the optional Vega20 SMU observer and Active Power path on Darwin 27 when the loaded Apple HWLibs symbols and instruction patterns pass the existing runtime checks.
+- Fixed a startup-order race also present in the Tahoe path: early Lilu PCI identification could still be pending when the later VirtualSMC card registered, causing a false physical-identity mismatch and disabling `PG0R` for that boot.
+- Deferred the identity decision until both results are ready. Periodic power transactions now require a verified vendor, device, and registry-entry match; a genuine mismatch still fails closed.
+- Kept the same four opt-in telemetry boot arguments on Tahoe and Golden Gate.
+- Physically validated the source-equivalent 2.5.1 candidate's `PG0R` and existing frequency, temperature, and zero-RPM fan readings on Radeon VII / Intel X299 under Golden Gate `26B131`. The packaged 2.5.2 binary still needs a hardware regression test.
+
 ## 2.5.1 (11/08/2026)
 
 ### Sleep/Wake Reliability

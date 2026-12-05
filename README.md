@@ -1,8 +1,8 @@
 # SMCRadeonSensors-RadeonVII
 
-Independent SMCRadeonSensors-derived project extending AMD Radeon VII telemetry on macOS Tahoe.
+Independent SMCRadeonSensors-derived project extending AMD Radeon VII telemetry on macOS Tahoe and macOS 27 Golden Gate.
 
-![AppleMonitorCenter showing Radeon VII temperature, frequency, power, fan identity, VRAM, and telemetry history](Documentation/Images/AppleMonitorCenter-RadeonVII-GPU-Telemetry.png)
+![AppleMonitorCenter showing live Radeon VII temperature, frequency, 24 W power, and power history on Golden Gate](Documentation/Images/AppleMonitorCenter-GoldenGate-GPU-Power.png)
 
 ## Overview
 
@@ -10,9 +10,9 @@ SMCRadeonSensors-RadeonVII is an independent derivative of [ChefKissInc/SMCRadeo
 
 The project also restores the Lilu plugin bootstrap required for reliable Apple HWLibs target routing.
 
-Version 2.5.1 adds hardware-validated sleep/wake recovery to the Radeon VII implementation introduced in 2.5.0. Dynamic Vega20 MP1 telemetry (`CG0C`, `CG0M`, `F7Ac`, and `PG0R`) was restored across three consecutive Radeon VII sleep/wake cycles. It uses no macOS build-number allowlist: authorization is based on the AMD/Vega20 hardware identity and the actual Apple `AMDRadeonX5000HWLibs` implementation contract found at runtime. Validation is limited to the releases listed below.
+Version 2.5.2 adds Golden Gate support developed for the [HAO-X299 macOS 27 project](https://github.com/kgp-macPro/HAO-X299). It also fixes a pre-existing Tahoe startup race: the early Lilu PCI scan and later VirtualSMC card registration could finish in either order. The earlier code treated an unfinished early scan as a physical GPU mismatch and disabled `PG0R` for that boot. The shared code now waits for both identities and requires a verified match before any GPU power transaction. A genuine mismatch still disables the power path.
 
-See the [2.5.1 Release Notes](RELEASE_NOTES/2.5.1.md) for the maintenance-release summary.
+The same source and the same four telemetry boot arguments serve Tahoe and Golden Gate. The source-equivalent 2.5.1 test binary was boot-tested on a physical Radeon VII under Golden Gate. Version 2.5.2 changes its version metadata; hardware regression testing of the packaged 2.5.2 binary on Tahoe and Golden Gate remains pending. See the [2.5.2 Release Notes](RELEASE_NOTES/2.5.2.md).
 
 ## Features
 
@@ -36,19 +36,25 @@ The code retains AMD vendor `0x1002` selection and the Vega20 PCI range `0x66A0.
 
 ## macOS validation
 
-The same runtime implementation has been validated on:
+Earlier Tahoe releases of this implementation were hardware-validated on:
 
 - macOS 26.5, build `25F71`
 - macOS 26.6, build `25G72`
 - macOS 26.6.1, build `25G76`
 
-The relevant loadable `AMDRadeonX5000HWLibs` code and data were statically compared across these installations and found identical for the routed functions and Table-6 contract. No OS version, build number, UUID, or SHA allowlist decides whether telemetry is enabled. Future Tahoe builds are not automatically claimed as tested.
+The source-equivalent 2.5.1 candidate was physically validated on Radeon VII / Intel X299 under macOS 27.2.1 Golden Gate, build `26B131` (Darwin 27.2.0). The complete EFI and four loaded sensor kexts were checked after reboot. A direct SMC read returned `PG0R = 23 W`, and the sensor reported 226 successful periodic power updates with no terminal error or transaction collisions. AppleMonitorCenter displayed changing GPU power alongside frequency and temperature. The water-cooled test card correctly reported `0 RPM`.
+
+![AppleMonitorCenter menu showing live Radeon VII GPU power and frequency on Golden Gate](Documentation/Images/AppleMonitorCenter-GoldenGate-MenuBar-Power.png)
+
+![AppleMonitorCenter overview showing CPU and Radeon VII GPU power on Golden Gate](Documentation/Images/AppleMonitorCenter-GoldenGate-Overview-Power.png)
+
+The Golden Gate `AMDRadeonX5000HWLibs` executable in this build is byte-identical to the pinned Tahoe `25G342` donor. The kext still checks the loaded driver's symbols and instruction patterns before routing its optional power hooks. No exact build number, UUID, or SHA allowlist decides whether telemetry is enabled. A future Tahoe or Golden Gate build with a changed Apple driver can safely decline the power path; it is not automatically claimed as validated.
 
 See [Validation](Documentation/VALIDATION.md) for the test scope.
 
 ## Requirements
 
-- An Intel (`x86_64`) Hackintosh running a validated macOS Tahoe release
+- An Intel (`x86_64`) Hackintosh running a validated macOS Tahoe or Golden Gate build
 - [Lilu](https://github.com/acidanthera/Lilu) 1.2.0 or newer
 - [VirtualSMC](https://github.com/acidanthera/VirtualSMC) 1.0.0 or newer
 - AMD Radeon VII for the hardware-validated configuration
@@ -61,14 +67,14 @@ The kext does not require an IOMapper/IOMMU mapping for its Vega20 metrics desti
 1. Preserve a working OpenCore/EFI backup and the currently deployed kext.
 2. Replace the ordinary upstream `SMCRadeonSensors.kext` in `EFI/OC/Kexts` with this project's `SMCRadeonSensors.kext`.
 3. Keep only one `org.ChefKiss.SMCRadeonSensors` entry in `config.plist`; do not load upstream SMCRadeonSensors and this fork simultaneously.
-4. Add only the explicitly desired boot arguments. Full Radeon VII telemetry in 2.5.1 uses all four arguments below.
+4. Add only the explicitly desired boot arguments. Full Radeon VII telemetry in 2.5.2 uses the same four arguments on Tahoe and Golden Gate.
 5. Reboot through the operator's normal OpenCore deployment procedure and verify the loaded identifier/version before testing.
 
 This repository does not automate EFI deployment.
 
 ## Boot arguments
 
-The explicit experimental opt-in gates are intentionally retained for the 2.5.1 release.
+The explicit experimental opt-in gates are retained in 2.5.2.
 
 | Boot argument | Function |
 | --- | --- |
@@ -102,7 +108,7 @@ Both DriverDramAddr halves are programmed before every transfer. Survey observat
 
 ## Runtime validation
 
-![AppleMonitorCenter Overview showing Radeon VII power, temperature, frequency, utilization, and history](Documentation/Images/AppleMonitorCenter-RadeonVII-Overview.png)
+The Golden Gate screenshots above show the live `PG0R` result in the GPU panel, menu bar, and overview. Earlier Tahoe validation remains documented in [Validation](Documentation/VALIDATION.md).
 
 Hardware validation used an Idle → Cinebench GPU → Idle sequence. Under load, GFXCLK rose, UCLK responded, `PG0R` increased dynamically, and temperature increased. After the workload ended, Power and GFXCLK returned toward idle. Temperature, Frequency, Fan, and Power remained available together.
 
@@ -124,7 +130,7 @@ AppleMonitorCenter is not bundled with SMCRadeonSensors-RadeonVII and is not a r
 - Other devices in the Vega20 PCI range remain experimental and unvalidated.
 - The implementation uses private Apple Vega20 interfaces that may change.
 - All four explicit boot arguments are still required for full telemetry.
-- Only the listed Tahoe builds are currently claimed as tested.
+- The source-equivalent 2.5.1 candidate was physically validated on Golden Gate build `26B131`. The packaged 2.5.2 binary still needs a hardware regression test. Earlier Tahoe builds were validated with prior releases.
 - `F7` is installation-specific fan-slot integration; other systems must verify that existing fan providers have not already claimed that slot.
 - The SMU survey is an observer, not a shared lock with Apple's AMD driver.
 

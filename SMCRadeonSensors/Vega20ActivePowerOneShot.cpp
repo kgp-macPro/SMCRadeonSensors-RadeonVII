@@ -5,6 +5,7 @@
 #include "SMCRSCard.hpp"
 #include "Vega20SMUSurvey.hpp"
 #include <Headers/kern_api.hpp>
+#include <Headers/kern_version.hpp>
 #include <Headers/kern_devinfo.hpp>
 #include <Headers/kern_iokit.hpp>
 #include <Headers/kern_patcher.hpp>
@@ -16,7 +17,7 @@
 #include <mach-o/loader.h>
 #include <stdatomic.h>
 
-static_assert(sizeof(void*) == 8, "The audited Apple 25G76 ABI is x86_64 only");
+static_assert(sizeof(void*) == 8, "The audited Apple Vega20 ABI is x86_64 only");
 static_assert(ATOMIC_INT_LOCK_FREE == 2, "Active Power requires lock-free 32-bit atomics");
 static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "Active Power requires lock-free 64-bit atomics");
 
@@ -130,6 +131,8 @@ _Atomic(uintptr_t) BufferCPUAddress = ATOMIC_VAR_INIT(0);
 _Atomic(UInt32) BufferMCAddressHigh = ATOMIC_VAR_INIT(0);
 _Atomic(UInt32) BufferMCAddressLow = ATOMIC_VAR_INIT(0);
 _Atomic(bool) CardZeroEligible = ATOMIC_VAR_INIT(false);
+_Atomic(bool) LateIdentityReady = ATOMIC_VAR_INIT(false);
+_Atomic(bool) PhysicalIdentityValidated = ATOMIC_VAR_INIT(false);
 _Atomic(UInt16) LateVendorID = ATOMIC_VAR_INIT(0);
 _Atomic(UInt16) LateDeviceID = ATOMIC_VAR_INIT(0);
 _Atomic(UInt64) LateRegistryEntryID = ATOMIC_VAR_INIT(0);
@@ -243,6 +246,33 @@ void failClosed(Vega20ActivePowerError error)
     setStage(Vega20ActivePowerStage::FailedDisabled);
 }
 
+void validatePhysicalIdentityIfReady()
+{
+    // Lilu's early PCI scan and the VirtualSMC card registration can run in
+    // either order. A missing early scan is not an identity mismatch: defer
+    // the comparison until both complete, while keeping power transactions
+    // disabled. A real mismatch still fails closed before any SMU request.
+    if (!atomic_load_explicit(&EarlyIdentityMatch, memory_order_acquire)
+        || !atomic_load_explicit(&LateIdentityReady, memory_order_acquire))
+    {
+        return;
+    }
+
+    if (atomic_load_explicit(&EarlyVendorID, memory_order_acquire)
+            != atomic_load_explicit(&LateVendorID, memory_order_acquire)
+        || atomic_load_explicit(&EarlyDeviceID, memory_order_acquire)
+            != atomic_load_explicit(&LateDeviceID, memory_order_acquire)
+        || atomic_load_explicit(&EarlyRegistryEntryID, memory_order_acquire)
+            != atomic_load_explicit(&LateRegistryEntryID, memory_order_acquire))
+    {
+        atomic_store_explicit(&CardZeroEligible, false, memory_order_release);
+        failClosed(Vega20ActivePowerError::PhysicalIdentityMismatch);
+        return;
+    }
+
+    atomic_store_explicit(&PhysicalIdentityValidated, true, memory_order_release);
+}
+
 bool isDisplayClass(UInt32 classCode)
 {
     const UInt32 displayClass = (classCode >> 8) & WIOKit::ClassCode::PCISubclassMask;
@@ -340,6 +370,7 @@ void patcherLoaded(void*, KernelPatcher&)
     atomic_store_explicit(&EarlyRegistryEntryID, scan.registryEntryID, memory_order_relaxed);
     atomic_store_explicit(&EarlyIdentityMatch, true, memory_order_release);
     setStage(Vega20ActivePowerStage::WaitingForTarget);
+    validatePhysicalIdentityIfReady();
 }
 
 UInt32 wrapSmuVega20Initialise(void* smuManager, UInt32 firmwareType)
@@ -509,6 +540,8 @@ void evaluateReadiness()
                        && atomic_load_explicit(&HookRouted, memory_order_acquire)
                        && atomic_load_explicit(&BufferAllocated, memory_order_acquire)
                        && atomic_load_explicit(&CardZeroEligible, memory_order_acquire)
+                       && atomic_load_explicit(&PhysicalIdentityValidated,
+                                               memory_order_acquire)
                        && atomic_load_explicit(&PeriodicPathReady, memory_order_acquire)
                        && !atomic_load_explicit(&LifecycleSuspended, memory_order_acquire)
                        && !atomic_load_explicit(&WakeRevalidationPending,
@@ -525,7 +558,14 @@ void evaluateReadiness()
 
 void Vega20ActivePowerOneShot::initialiseRouting()
 {
-    const bool enabled = checkKernelArgument(BootArgument);
+    // Darwin 27 uses the same 25G342 HWLibs donor on the verified 26B131
+    // image. Version selection alone never authorizes routing: the loaded
+    // allocator and SMU callsites must pass hasExactTargetPatterns first.
+    // Later Darwin-27 builds with a changed Apple ABI fail closed.
+    const auto kernel = getKernelVersion();
+    const bool eligibleKernel = kernel == KernelVersion::Tahoe
+                                || static_cast<int>(kernel) == 27;
+    const bool enabled = eligibleKernel && checkKernelArgument(BootArgument);
     const bool survey = checkKernelArgument(SurveyBootArgument);
     const bool passiveConflict = checkKernelArgument(PassiveBootArgument);
     atomic_store_explicit(&GateEnabled, enabled, memory_order_release);
@@ -595,18 +635,8 @@ void Vega20ActivePowerOneShot::setCardEligibility(bool cardZeroReady, UInt16 ven
         failClosed(Vega20ActivePowerError::CardZeroRejected);
         return;
     }
-
-    const UInt64 earlyEntry = atomic_load_explicit(&EarlyRegistryEntryID, memory_order_acquire);
-    if (!atomic_load_explicit(&EarlyIdentityMatch, memory_order_acquire)
-        || atomic_load_explicit(&EarlyVendorID, memory_order_acquire) != vendorID
-        || atomic_load_explicit(&EarlyDeviceID, memory_order_acquire) != deviceID
-        || earlyEntry != registryEntryID)
-    {
-        atomic_store_explicit(&CardZeroEligible, false, memory_order_release);
-        failClosed(Vega20ActivePowerError::PhysicalIdentityMismatch);
-        return;
-    }
-
+    atomic_store_explicit(&LateIdentityReady, true, memory_order_release);
+    validatePhysicalIdentityIfReady();
     evaluateReadiness();
 }
 

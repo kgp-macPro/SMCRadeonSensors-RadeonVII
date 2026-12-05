@@ -689,7 +689,9 @@ PluginConfiguration ADDPR(config) {
     nullptr,
     0,
     KernelVersion::Mojave,
-    KernelVersion::Tahoe,
+    // Lilu's pinned header ends at Tahoe; the runtime compares this numeric
+    // major with Darwin 27. Keep the hardware telemetry opt-ins independent.
+    static_cast<KernelVersion>(27),
     []() {
         Vega20SMUSurvey::initialiseRouting();
         Vega20ActivePowerOneShot::initialiseRouting();
