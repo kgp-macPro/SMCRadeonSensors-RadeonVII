@@ -42,7 +42,7 @@ Earlier Tahoe releases of this implementation were hardware-validated on:
 - macOS 26.6, build `25G72`
 - macOS 26.6.1, build `25G76`
 
-The source-equivalent 2.5.1 candidate was physically validated on Radeon VII / Intel X299 under macOS 27.2.1 Golden Gate, build `26B131` (Darwin 27.2.0). The complete EFI and four loaded sensor kexts were checked after reboot. A direct SMC read returned `PG0R = 23 W`, and the sensor reported 226 successful periodic power updates with no terminal error or transaction collisions. AppleMonitorCenter displayed changing GPU power alongside frequency and temperature. The water-cooled test card correctly reported `0 RPM`.
+The source-equivalent 2.5.1 candidate was physically validated on Radeon VII / Intel X299 under macOS 27.2.1 Golden Gate, build `26B131` (Darwin 27.2.0). The complete EFI and the four test-enabled kexts were checked after reboot: SMCRadeonSensors, SMCProcessor, SMCSuperIO and FeatureUnlock. The latter is not an SMC sensor. The separate [SMCProcessor](https://github.com/acidanthera/VirtualSMC/tree/master/Sensors/SMCProcessor) and [SMCSuperIO](https://github.com/acidanthera/VirtualSMC/tree/master/Sensors/SMCSuperIO) plug-ins are supplied by upstream VirtualSMC, not by this release. A direct SMC read returned `PG0R = 23 W`, and the Radeon sensor reported 226 successful periodic power updates with no terminal error or transaction collisions. AppleMonitorCenter displayed changing GPU power alongside frequency and temperature. The water-cooled test card correctly reported `0 RPM`.
 
 ![AppleMonitorCenter menu showing live Radeon VII GPU power and frequency on Golden Gate](Documentation/Images/AppleMonitorCenter-GoldenGate-MenuBar-Power.png)
 
@@ -167,7 +167,7 @@ The product remains `SMCRadeonSensors.kext`, bundle identifier `org.ChefKiss.SMC
 
 **Linux / AMDGPU contributors** — Temperature and AMD hardware behavior references credited by upstream.
 
-**[Acidanthera](https://github.com/acidanthera)** — Lilu, VirtualSMC, and MacKernelSDK.
+**[Acidanthera](https://github.com/acidanthera)** — Lilu, [VirtualSMC](https://github.com/acidanthera/VirtualSMC), and MacKernelSDK. VirtualSMC's own credits identify **[vit9696](https://github.com/vit9696)** for the software, **[07151129](https://github.com/07151129)** for co-development, and **[joedmru](https://github.com/joedmru)** for Super I/O support in SMCSuperIO. The SMCProcessor and SMCSuperIO upstream plug-ins were used in the Golden Gate AMC test and are not included in this Radeon sensor release.
 
 **[AMD](https://github.com/amd)** — Radeon hardware and published hardware interfaces.
 
